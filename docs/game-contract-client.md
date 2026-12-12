@@ -31,6 +31,27 @@ Payloads must be JSON-compatible objects and are serialized before queueing. The
 
 `GameContractRequestError` preserves host error code/request ID. SDK failures use `contract.requestTimeout` and `contract.clientDisposed`. Disposal removes both listeners, clears timers and rejects active/queued requests. Unsubscribe and dispose are idempotent. Event callbacks run synchronously; games own errors thrown by their callbacks.
 
+## Low-latency controller input
+
+Controllers should send input with `sendInput` instead of `request("controller.input.send")`:
+
+```ts
+button.addEventListener("pointerdown", event => {
+  void contract.sendInput("game.press", {}, { peerTimestampMilliseconds: event.timeStamp });
+});
+```
+
+`sendInput` picks the fastest safe delivery the host supports (`getInputDelivery()`):
+
+- **`fireAndForget`** – the message `{ type: "controller.input", input: { type, payload, peerTimestampMilliseconds? } }` is posted immediately, is not queued behind requests and produces no `contract.response`. The returned promise is already resolved. Used when the host injected `window.partybeamRuntimeBridge` (AndroidX `addWebMessageListener`, a reliable ordered channel) or announced `runtime.bridge.capabilities` with `{ fireAndForgetInput: true }`.
+- **`request`** – fallback for older hosts and for the navigation bridge, where two navigations can cancel each other. Input becomes the serialized `controller.input.send` request exactly as before; the promise settles with the host response.
+
+Host rejections of fire-and-forget input are reported by the host through diagnostics, not per message. Use `event.timeStamp` (same time origin as `performance.now()`) so the timestamp reflects the touch, not the moment the message was built.
+
+### Port bridge and batching
+
+When `window.partybeamRuntimeBridge` exists, every game → host message is sent as a string with its `postMessage` and host → game text arrives as its `message` event (`onmessage` is used when `addEventListener` is absent). Hosts may deliver several messages in one hop as `{ type: "contract.batch", messages: [...] }`; each item is processed in order, nested batches are ignored. Text from the port and browser bridges is size-checked before parsing; native `contract.event` objects are not re-serialized for a size check because the host already bounds them.
+
 ## Current v1 models
 
 Declarations cover the current shared-screen request set and controller input/projection events, presence, lifecycle/resource pressure, timing samples/invalidation, storage/migration, capability availability, mediated WAN requests and diagnostics.

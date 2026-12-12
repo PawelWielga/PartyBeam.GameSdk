@@ -1,5 +1,14 @@
 const CONTRACT_EVENT_NAME = "partybeam:contract-message";
 export const GAME_CONTRACT_VERSION = "1.0.0";
+/** Name of the host-injected WebMessage bridge object (AndroidX `addWebMessageListener`). */
+export const RUNTIME_BRIDGE_OBJECT_NAME = "partybeamRuntimeBridge";
+/** Host event announcing optional bridge capabilities. */
+export const BRIDGE_CAPABILITIES_EVENT = "runtime.bridge.capabilities";
+/** Fire-and-forget controller input envelope type (no `contract.response`). */
+export const CONTROLLER_INPUT_MESSAGE_TYPE = "controller.input";
+/** Host-to-game envelope carrying several messages delivered in one bridge hop. */
+export const CONTRACT_BATCH_MESSAGE_TYPE = "contract.batch";
+const RESOLVED = Promise.resolve();
 export const MAX_REQUEST_BYTES = 16 * 1024;
 export const MAX_RESPONSE_BYTES = 64 * 1024;
 let nextClientNumber = 1;
@@ -13,11 +22,25 @@ function assertIdentifier(value, name, maxLength) {
   }
 }
 
+// UTF-8 needs at least one and at most three bytes per UTF-16 code unit, so most
+// messages are classified without encoding. Only the ambiguous band is encoded.
+function exceedsBytes(text, maxBytes) {
+  if (text.length > maxBytes) return true;
+  if (text.length * 3 <= maxBytes) return false;
+  return encoder.encode(text).length > maxBytes;
+}
+
 function serialize(message, maxBytes = MAX_REQUEST_BYTES) {
   if (!isObject(message)) throw new TypeError("Runtime bridge message must be an object.");
   const json = JSON.stringify(message);
-  if (encoder.encode(json).length > maxBytes) throw new RangeError("Game Contract message exceeds the host byte limit.");
+  if (exceedsBytes(json, maxBytes)) throw new RangeError("Game Contract message exceeds the host byte limit.");
   return json;
+}
+
+function findPortBridge(hostWindow) {
+  let candidate;
+  try { candidate = hostWindow?.[RUNTIME_BRIDGE_OBJECT_NAME]; } catch { return null; }
+  return candidate && typeof candidate.postMessage === "function" ? candidate : null;
 }
 
 export class GameContractRequestError extends Error {
@@ -42,7 +65,11 @@ export function createGameContractV1Client(options = {}) {
   const hostWindow = options.window ?? globalThis.window;
   const eventTarget = options.eventTarget ?? hostWindow;
   const parent = hostWindow?.parent;
-  const useBrowserBridge = !!parent && parent !== hostWindow;
+  const portBridge = options.portBridge === undefined ? findPortBridge(hostWindow) : options.portBridge;
+  if (portBridge !== null && (typeof portBridge !== "object" || typeof portBridge.postMessage !== "function")) {
+    throw new TypeError("portBridge must expose postMessage(string).");
+  }
+  const useBrowserBridge = !portBridge && !!parent && parent !== hostWindow;
   const navigate = options.navigate ?? ((uri) => hostWindow.location.assign(uri));
   const parentOrigin = options.parentOrigin ?? "*";
   const setTimer = options.setTimer ?? globalThis.setTimeout;
@@ -66,10 +93,15 @@ export function createGameContractV1Client(options = {}) {
   let active = null;
   const queue = [];
   const subscribers = new Map();
+  // A host-injected port bridge is a reliable ordered channel created only by hosts that
+  // understand fire-and-forget input. Other hosts opt in with a capabilities event.
+  let fireAndForgetInput = !!portBridge;
 
   function sendJson(messageJson) {
     if (disposed) throw new Error("Game Contract client has been disposed.");
-    if (useBrowserBridge) {
+    if (portBridge) {
+      portBridge.postMessage(messageJson);
+    } else if (useBrowserBridge) {
       parent.postMessage({ type: "partybeam.runtime.bridge", messageJson }, parentOrigin);
     } else {
       navigate(`partybeam-runtime://bridge/?message=${encodeURIComponent(messageJson)}`);
@@ -98,9 +130,32 @@ export function createGameContractV1Client(options = {}) {
     }
   }
 
-  function receive(message) {
+  function receiveText(messageJson) {
+    if (disposed || typeof messageJson !== "string" || exceedsBytes(messageJson, MAX_RESPONSE_BYTES)) return;
+    let message;
+    try { message = JSON.parse(messageJson); } catch { return; }
+    receive(message, true);
+  }
+
+  // `sizeChecked` is true when the raw text was already bounded. Native CustomEvent
+  // events are host-serialized and bounded by the host; responses are still re-checked
+  // because they settle promises with arbitrary payloads.
+  function receive(message, sizeChecked = false) {
     if (disposed || !isObject(message)) return;
-    try { serialize(message, MAX_RESPONSE_BYTES); } catch { return; }
+    if (message.type === CONTRACT_BATCH_MESSAGE_TYPE) {
+      if (!Array.isArray(message.messages)) return;
+      if (!sizeChecked) {
+        try { serialize(message, MAX_RESPONSE_BYTES); } catch { return; }
+      }
+      for (const item of message.messages) {
+        if (disposed) return;
+        if (isObject(item) && item.type !== CONTRACT_BATCH_MESSAGE_TYPE) receive(item, true);
+      }
+      return;
+    }
+    if (!sizeChecked && message.type !== "contract.event") {
+      try { serialize(message, MAX_RESPONSE_BYTES); } catch { return; }
+    }
     if (message.type === "contract.response") {
       if (!active || message.requestId !== active.id || typeof message.ok !== "boolean") return;
       if (message.ok && !Object.prototype.hasOwnProperty.call(message, "payload")) return;
@@ -113,6 +168,10 @@ export function createGameContractV1Client(options = {}) {
       dispatchNext();
     } else if (message.type === "contract.event" && typeof message.event === "string"
         && Object.prototype.hasOwnProperty.call(message, "payload")) {
+      if (message.event === BRIDGE_CAPABILITIES_EVENT && isObject(message.payload)
+          && typeof message.payload.fireAndForgetInput === "boolean") {
+        fireAndForgetInput = !!portBridge || message.payload.fireAndForgetInput;
+      }
       for (const handler of [...(subscribers.get(message.event) ?? [])]) handler(message.payload);
     }
   }
@@ -121,15 +180,15 @@ export function createGameContractV1Client(options = {}) {
   const onBrowserMessage = (event) => {
     if (!useBrowserBridge || event.source !== parent
         || (parentOrigin !== "*" && event.origin !== parentOrigin)
-        || !isObject(event.data) || event.data.type !== "partybeam.runtime.contract"
-        || typeof event.data.messageJson !== "string"
-        || encoder.encode(event.data.messageJson).length > MAX_RESPONSE_BYTES) return;
-    let message;
-    try { message = JSON.parse(event.data.messageJson); } catch { return; }
-    receive(message);
+        || !isObject(event.data) || event.data.type !== "partybeam.runtime.contract") return;
+    receiveText(event.data.messageJson);
   };
+  const onPortMessage = (event) => receiveText(event?.data);
   eventTarget.addEventListener(CONTRACT_EVENT_NAME, onNativeMessage);
   eventTarget.addEventListener("message", onBrowserMessage);
+  const portListening = !!portBridge && typeof portBridge.addEventListener === "function";
+  if (portListening) portBridge.addEventListener("message", onPortMessage);
+  else if (portBridge) portBridge.onmessage = onPortMessage;
 
   function request(method, payload = {}) {
     assertIdentifier(method, "method", 128);
@@ -143,6 +202,27 @@ export function createGameContractV1Client(options = {}) {
     const result = new Promise((resolve, reject) => queue.push({ id, json, resolve, reject }));
     dispatchNext();
     return result;
+  }
+
+  function sendInput(type, payload, inputOptions = {}) {
+    assertIdentifier(type, "type", 128);
+    if (payload === undefined) throw new TypeError("Controller input payload must be JSON-compatible.");
+    if (!isObject(inputOptions)) throw new TypeError("sendInput options must be an object.");
+    const timestamp = inputOptions.peerTimestampMilliseconds;
+    if (timestamp != null && (typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp < 0)) {
+      throw new RangeError("peerTimestampMilliseconds must be a finite non-negative number.");
+    }
+    const input = timestamp == null ? { type, payload } : { type, payload, peerTimestampMilliseconds: timestamp };
+    if (disposed) return Promise.reject(new GameContractRequestError("contract.clientDisposed", ""));
+    if (!fireAndForgetInput) return request("controller.input.send", input).then(() => undefined);
+    // Serialize synchronously so later caller mutation cannot change the sent input.
+    const json = serialize({ type: CONTROLLER_INPUT_MESSAGE_TYPE, input });
+    try {
+      sendJson(json);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    return RESOLVED;
   }
 
   function subscribe(eventName, handler) {
@@ -163,6 +243,8 @@ export function createGameContractV1Client(options = {}) {
     disposed = true;
     eventTarget.removeEventListener(CONTRACT_EVENT_NAME, onNativeMessage);
     eventTarget.removeEventListener("message", onBrowserMessage);
+    if (portListening) portBridge.removeEventListener?.("message", onPortMessage);
+    else if (portBridge && portBridge.onmessage === onPortMessage) portBridge.onmessage = null;
     subscribers.clear();
     if (active) {
       clearTimer(active.timer);
@@ -173,7 +255,8 @@ export function createGameContractV1Client(options = {}) {
   }
 
   return Object.freeze({
-    request, subscribe, dispose,
+    request, subscribe, dispose, sendInput,
+    getInputDelivery: () => (fireAndForgetInput ? "fireAndForget" : "request"),
     sendReady: () => sendJson(serialize({ type: "runtime.ready" })),
     reportFatal: (message) => {
       assertIdentifier(message, "message", 1024);
