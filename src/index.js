@@ -9,6 +9,8 @@ export const CONTROLLER_INPUT_MESSAGE_TYPE = "controller.input";
 /** Host-to-game envelope carrying several messages delivered in one bridge hop. */
 export const CONTRACT_BATCH_MESSAGE_TYPE = "contract.batch";
 const RESOLVED = Promise.resolve();
+/** Upper bound of concurrently outstanding requests on the reliable port bridge. */
+export const MAX_PIPELINED_REQUESTS = 32;
 export const MAX_REQUEST_BYTES = 16 * 1024;
 export const MAX_RESPONSE_BYTES = 64 * 1024;
 let nextClientNumber = 1;
@@ -90,7 +92,10 @@ export function createGameContractV1Client(options = {}) {
   const clientId = nextClientNumber++;
   let nextRequestNumber = 1;
   let disposed = false;
-  let active = null;
+  // Navigation can lose a message when two are in flight, so it keeps one request at a time.
+  // The port bridge is reliable and ordered, so independent requests are pipelined.
+  const maxInFlight = portBridge ? MAX_PIPELINED_REQUESTS : 1;
+  const inFlight = new Map();
   const queue = [];
   const subscribers = new Map();
   // A host-injected port bridge is a reliable ordered channel created only by hosts that
@@ -109,24 +114,24 @@ export function createGameContractV1Client(options = {}) {
   }
 
   function dispatchNext() {
-    if (disposed || active || !queue.length) return;
-    const request = queue.shift();
-    active = request;
-    request.timer = setTimer(() => {
-      if (active !== request) return;
-      active = null;
-      request.reject(new GameContractRequestError("contract.requestTimeout", request.id));
-      dispatchNext();
-    }, requestTimeoutMs);
-    try {
-      sendJson(request.json);
-    } catch (error) {
-      // A synchronous host may already have responded and dispatched the next request.
-      if (active !== request) return;
-      clearTimer(request.timer);
-      active = null;
-      request.reject(error);
-      dispatchNext();
+    while (!disposed && inFlight.size < maxInFlight && queue.length) {
+      const request = queue.shift();
+      inFlight.set(request.id, request);
+      request.timer = setTimer(() => {
+        if (inFlight.get(request.id) !== request) return;
+        inFlight.delete(request.id);
+        request.reject(new GameContractRequestError("contract.requestTimeout", request.id));
+        dispatchNext();
+      }, requestTimeoutMs);
+      try {
+        sendJson(request.json);
+      } catch (error) {
+        // A synchronous host may already have responded and dispatched the next request.
+        if (inFlight.get(request.id) !== request) return;
+        clearTimer(request.timer);
+        inFlight.delete(request.id);
+        request.reject(error);
+      }
     }
   }
 
@@ -157,11 +162,11 @@ export function createGameContractV1Client(options = {}) {
       try { serialize(message, MAX_RESPONSE_BYTES); } catch { return; }
     }
     if (message.type === "contract.response") {
-      if (!active || message.requestId !== active.id || typeof message.ok !== "boolean") return;
+      const request = typeof message.requestId === "string" ? inFlight.get(message.requestId) : undefined;
+      if (!request || typeof message.ok !== "boolean") return;
       if (message.ok && !Object.prototype.hasOwnProperty.call(message, "payload")) return;
       if (!message.ok && (!isObject(message.error) || typeof message.error.code !== "string")) return;
-      const request = active;
-      active = null;
+      inFlight.delete(request.id);
       clearTimer(request.timer);
       if (message.ok) request.resolve(message.payload);
       else request.reject(new GameContractRequestError(message.error.code, request.id));
@@ -246,11 +251,11 @@ export function createGameContractV1Client(options = {}) {
     if (portListening) portBridge.removeEventListener?.("message", onPortMessage);
     else if (portBridge && portBridge.onmessage === onPortMessage) portBridge.onmessage = null;
     subscribers.clear();
-    if (active) {
-      clearTimer(active.timer);
-      active.reject(new GameContractRequestError("contract.clientDisposed", active.id));
-      active = null;
+    for (const request of [...inFlight.values()]) {
+      clearTimer(request.timer);
+      request.reject(new GameContractRequestError("contract.clientDisposed", request.id));
     }
+    inFlight.clear();
     for (const queued of queue.splice(0)) queued.reject(new GameContractRequestError("contract.clientDisposed", queued.id));
   }
 

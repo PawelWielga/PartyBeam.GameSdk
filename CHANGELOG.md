@@ -5,6 +5,7 @@
 - Add `sendInput()` / `getInputDelivery()` for low-latency controller input (#24). On hosts with a reliable channel input is fire-and-forget (`controller.input` envelope, no response, not queued behind requests); other hosts transparently keep the serialized `controller.input.send` request.
 - Detect the host-injected `window.partybeamRuntimeBridge` WebMessage object and use it for all bridge traffic (#26). Navigation remains the fallback.
 - Accept host `runtime.bridge.capabilities` and `contract.batch` envelopes.
+- Pipeline up to 32 independent requests on the port bridge (navigation/iframe bridges stay one-at-a-time).
 - Stop re-serializing every inbound native event for a size check; use a cheap length bound before UTF-8 encoding (#25).
 - Additive only: existing requests, events and the Game Contract wire version 1.0.0 are unchanged.
 

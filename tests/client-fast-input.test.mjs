@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createGameContractV1Client, BRIDGE_CAPABILITIES_EVENT, CONTROLLER_INPUT_MESSAGE_TYPE,
-  CONTRACT_BATCH_MESSAGE_TYPE, MAX_REQUEST_BYTES, RUNTIME_BRIDGE_OBJECT_NAME
+  CONTRACT_BATCH_MESSAGE_TYPE, MAX_PIPELINED_REQUESTS, MAX_REQUEST_BYTES, RUNTIME_BRIDGE_OBJECT_NAME
 } from "@partybeam/game-sdk";
 
 class Target {
@@ -162,4 +162,55 @@ test("oversized or malformed port text is ignored", () => {
 
 test("invalid explicit portBridge fails fast", () => {
   assert.throws(() => createGameContractV1Client({ eventTarget: new Target(), portBridge: {} }), TypeError);
+});
+
+test("port bridge pipelines independent requests and settles out-of-order responses", async () => {
+  const h = portSetup();
+  const a = h.client.request("session.get");
+  const b = h.client.request("presence.get");
+  const c = h.client.request("timing.now");
+  assert.equal(h.port.sent.length, 3);
+  const [ra, rb, rc] = h.port.sent.map(m => m.requestId);
+  h.deliver({ type: "contract.response", requestId: rc, ok: true, payload: { timestampMilliseconds: 3 } });
+  h.deliver({ type: "contract.response", requestId: ra, ok: true, payload: { id: "a" } });
+  h.deliver({ type: "contract.response", requestId: rb, ok: false, error: { code: "contract.requestRejected" } });
+  assert.deepEqual(await c, { timestampMilliseconds: 3 });
+  assert.deepEqual(await a, { id: "a" });
+  await assert.rejects(b, { code: "contract.requestRejected" });
+  h.deliver({ type: "contract.response", requestId: ra, ok: true, payload: { late: true } });
+  h.client.dispose();
+});
+
+test("port bridge bounds pipelining and keeps per-request timeouts independent", async () => {
+  const host = new Target(); host.parent = host;
+  const port = { sent: [], postMessage(json) { this.sent.push(JSON.parse(json)); } };
+  const timers = new Map(); let nextTimer = 0;
+  const client = createGameContractV1Client({
+    window: host, portBridge: port,
+    setTimer: callback => { timers.set(++nextTimer, callback); return nextTimer; },
+    clearTimer: id => timers.delete(id)
+  });
+  const pending = Array.from({ length: MAX_PIPELINED_REQUESTS + 2 }, () => client.request("session.get").catch(error => error.code));
+  assert.equal(port.sent.length, MAX_PIPELINED_REQUESTS);
+  assert.equal(timers.size, MAX_PIPELINED_REQUESTS);
+  // Time out only the first request: one queued request takes its slot.
+  const [firstId, firstTimer] = timers.entries().next().value;
+  timers.delete(firstId); firstTimer();
+  assert.equal(await pending[0], "contract.requestTimeout");
+  assert.equal(port.sent.length, MAX_PIPELINED_REQUESTS + 1);
+  client.dispose();
+  const codes = await Promise.all(pending.slice(1));
+  assert.equal(codes.every(code => code === "contract.clientDisposed"), true);
+  assert.equal(timers.size, 0);
+});
+
+test("navigation bridge still keeps exactly one request in flight", () => {
+  const host = new Target(); host.parent = host;
+  const sent = [];
+  const client = createGameContractV1Client({ window: host, portBridge: null, ...noTimers, navigate: uri => sent.push(uri) });
+  void client.request("session.get").catch(() => {});
+  void client.request("presence.get").catch(() => {});
+  void client.request("timing.now").catch(() => {});
+  assert.equal(sent.length, 1);
+  client.dispose();
 });

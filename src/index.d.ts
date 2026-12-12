@@ -5,6 +5,8 @@ export const RUNTIME_BRIDGE_OBJECT_NAME: "partybeamRuntimeBridge";
 export const BRIDGE_CAPABILITIES_EVENT: "runtime.bridge.capabilities";
 export const CONTROLLER_INPUT_MESSAGE_TYPE: "controller.input";
 export const CONTRACT_BATCH_MESSAGE_TYPE: "contract.batch";
+/** Maximum outstanding requests on the port bridge (the navigation bridge keeps one). */
+export const MAX_PIPELINED_REQUESTS: number;
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 export interface PartyBeamPlayer { readonly playerId: string; readonly displayName: string; readonly isConnected: boolean }
 export interface PartyBeamSession {
