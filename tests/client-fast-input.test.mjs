@@ -214,3 +214,17 @@ test("navigation bridge still keeps exactly one request in flight", () => {
   assert.equal(sent.length, 1);
   client.dispose();
 });
+
+test("fixture: controller.input and contract.batch wire shapes match the client", async () => {
+  const { readFileSync } = await import("node:fs");
+  const fixture = JSON.parse(readFileSync(new URL("../fixtures/contract/v1.json", import.meta.url)));
+  const h = portSetup();
+  const { type, payload, peerTimestampMilliseconds } = fixture.controllerInput.input;
+  await h.client.sendInput(type, payload, { peerTimestampMilliseconds });
+  assert.deepEqual(h.port.sent[0], fixture.controllerInput);
+  const seen = [];
+  h.client.subscribe("input", event => seen.push(event.n));
+  h.deliver(fixture.batch);
+  assert.deepEqual(seen, [1, 2]);
+  h.client.dispose();
+});
