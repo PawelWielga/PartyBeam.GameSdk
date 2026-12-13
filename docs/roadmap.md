@@ -188,6 +188,20 @@ No live browser/Android/device E2E,
 full v1 method conformance or physical performance conclusion is inferred.
 See [Platform evidence](https://github.com/PawelWielga/PartyBeam.Platform/blob/main/docs/gamesdk-conformance.md).
 
+## P01 — low-latency controller input (priority, Platform #386)
+
+Device-communication latency is the current product priority. SDK part (PR #27, `0.1.0-alpha.5`, additive only):
+
+- [x] `sendInput()` / `getInputDelivery()`: fire-and-forget `controller.input` on reliable channels, serialized `controller.input.send` fallback (#24);
+- [x] host-injected `window.partybeamRuntimeBridge` WebMessage transport with request pipelining (#26);
+- [x] `contract.batch` and `runtime.bridge.capabilities` host envelopes;
+- [x] no inbound re-serialization for size checks (#25);
+- [x] `controllerInput` / `batch` fixtures for cross-repo conformance;
+- [ ] Platform host side merged (Platform #387, #388);
+- [ ] Reflex / RacingLab / Grimcellar pins bumped to alpha.5 (consumer PRs already feature-detect `sendInput`);
+- [ ] Platform pinned artifact updated and conformance tests extended to `controllerInput`;
+- [ ] real-device A→B/C/D comparison recorded (RacingLab telemetry).
+
 ## G10 — conformance matrix
 
 Run the same fixtures/vectors across:
