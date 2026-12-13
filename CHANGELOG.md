@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add `createContinuousInputSender()` for continuous controls: rate-limited latest-state sends with a trailing send, keep-alive, and one-in-flight coalescing on `request` delivery (#28).
+- Add `resolveInputTimestamp()` for input event timestamps in the `performance.now()` origin (#28).
+- Additive only: no wire or behaviour change for existing APIs.
+
 ## 0.1.0-alpha.5
 
 - Add `sendInput()` / `getInputDelivery()` for low-latency controller input (#24). On hosts with a reliable channel input is fire-and-forget (`controller.input` envelope, no response, not queued behind requests); other hosts transparently keep the serialized `controller.input.send` request.
