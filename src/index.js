@@ -152,10 +152,18 @@ export function createGameContractV1Client(options = {}) {
       if (!sizeChecked) {
         try { serialize(message, MAX_RESPONSE_BYTES); } catch { return; }
       }
+      let firstFailure;
       for (const item of message.messages) {
-        if (disposed) return;
-        if (isObject(item) && item.type !== CONTRACT_BATCH_MESSAGE_TYPE) receive(item, true);
+        if (disposed) break;
+        if (!isObject(item) || item.type === CONTRACT_BATCH_MESSAGE_TYPE) continue;
+        try {
+          receive(item, true);
+        } catch (error) {
+          // A subscriber failure must not discard responses for other requests.
+          firstFailure ??= { error };
+        }
       }
+      if (firstFailure) throw firstFailure.error;
       return;
     }
     if (!sizeChecked && message.type !== "contract.event") {

@@ -149,6 +149,27 @@ test("batched host messages are delivered in order on every bridge, nested batch
   h.client.dispose();
 });
 
+test("a throwing event subscriber does not discard the rest of a batch", async () => {
+  const h = portSetup();
+  const failure = new Error("subscriber failed");
+  const seen = [];
+  h.client.subscribe("broken", () => { throw failure; });
+  h.client.subscribe("input", payload => seen.push(payload));
+  const pending = h.client.request("presence.get");
+
+  assert.throws(() => h.deliver({
+    type: CONTRACT_BATCH_MESSAGE_TYPE,
+    messages: [
+      { type: "contract.event", event: "broken", payload: {} },
+      { type: "contract.response", requestId: h.port.sent[0].requestId, ok: true, payload: [] },
+      { type: "contract.event", event: "input", payload: { n: 1 } }
+    ]
+  }), error => error === failure);
+  assert.deepEqual(seen, [{ n: 1 }]);
+  assert.deepEqual(await pending, []);
+  h.client.dispose();
+});
+
 test("oversized or malformed port text is ignored", () => {
   const h = portSetup();
   const seen = [];
