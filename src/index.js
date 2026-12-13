@@ -277,3 +277,157 @@ export function createGameContractV1Client(options = {}) {
     }
   });
 }
+
+/**
+ * Returns an input event's `timeStamp` in the `performance.now()` time origin. Falls back to
+ * `now()` when the event has no usable value or reports a legacy epoch-based one.
+ */
+export function resolveInputTimestamp(event, now = () => globalThis.performance.now()) {
+  const current = now();
+  const timestamp = event?.timeStamp;
+  return typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp > 0 && timestamp <= current + 1
+    ? timestamp
+    : current;
+}
+
+const isUsableTimestamp = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+const sameJson = (previous, next) => Object.is(previous, next) || JSON.stringify(previous) === JSON.stringify(next);
+
+/**
+ * Latest-state sender for continuous controls (steering, sticks, sliders). Meaningful changes go
+ * out at once through `client.sendInput`, rate limited with a trailing send of the final value;
+ * a keep-alive re-sends an unchanged state; on `request` delivery at most one send is in flight
+ * and only the newest state follows it. States are sent as given, so treat them as immutable.
+ */
+export function createContinuousInputSender(client, options) {
+  if (!client || typeof client.sendInput !== "function") throw new TypeError("client must expose sendInput().");
+  if (!isObject(options)) throw new TypeError("Continuous input sender options are required.");
+  assertIdentifier(options.type, "type", 128);
+  const type = options.type;
+  const minInterval = options.minIntervalMilliseconds ?? 16;
+  const keepAlive = options.keepAliveMilliseconds === undefined ? 100 : options.keepAliveMilliseconds;
+  if (!(typeof minInterval === "number" && Number.isFinite(minInterval) && minInterval >= 0)) {
+    throw new RangeError("minIntervalMilliseconds must be a finite non-negative number.");
+  }
+  if (!(keepAlive === null || (typeof keepAlive === "number" && Number.isFinite(keepAlive) && keepAlive > 0))) {
+    throw new RangeError("keepAliveMilliseconds must be a positive number or null.");
+  }
+  const hasMeaningfulChange = options.hasMeaningfulChange ?? ((previous, next) => !sameJson(previous, next));
+  const now = options.now ?? (() => globalThis.performance.now());
+  const setTimer = options.setTimer ?? ((callback, milliseconds) => globalThis.setTimeout(callback, milliseconds));
+  const clearTimer = options.clearTimer ?? ((timer) => globalThis.clearTimeout(timer));
+  const onError = options.onError;
+  if (typeof hasMeaningfulChange !== "function" || typeof now !== "function"
+      || typeof setTimer !== "function" || typeof clearTimer !== "function"
+      || (onError !== undefined && typeof onError !== "function")) {
+    throw new TypeError("Continuous input sender callbacks must be functions.");
+  }
+
+  let latest;
+  let latestAt = 0;
+  let hasLatest = false;
+  let started = false;
+  let disposed = false;
+  let lastSentAt = Number.NEGATIVE_INFINITY;
+  let trailingTimer;
+  let keepAliveTimer;
+  let inFlight = false;
+  let pending = false;
+  const stats = { sent: 0, coalesced: 0, failed: 0 };
+
+  const fail = (error) => {
+    stats.failed += 1;
+    try { onError?.(error); } catch { /* a diagnostics callback must not stop input */ }
+  };
+  const clearTrailing = () => {
+    if (trailingTimer !== undefined) { clearTimer(trailingTimer); trailingTimer = undefined; }
+  };
+  const clearKeepAlive = () => {
+    if (keepAliveTimer !== undefined) { clearTimer(keepAliveTimer); keepAliveTimer = undefined; }
+  };
+
+  function transmit(timestamp) {
+    if (disposed) return;
+    if (inFlight) {
+      pending = true;
+      stats.coalesced += 1;
+      return;
+    }
+    const fireAndForget = typeof client.getInputDelivery === "function" && client.getInputDelivery() === "fireAndForget";
+    let result;
+    try {
+      result = client.sendInput(type, latest, { peerTimestampMilliseconds: timestamp ?? latestAt });
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    stats.sent += 1;
+    if (fireAndForget) {
+      Promise.resolve(result).catch(fail);
+      return;
+    }
+    inFlight = true;
+    Promise.resolve(result).catch(fail).finally(() => {
+      inFlight = false;
+      if (pending && !disposed) {
+        pending = false;
+        transmit();
+      }
+    });
+  }
+
+  function flush(timestamp) {
+    if (disposed) return;
+    clearTrailing();
+    lastSentAt = now();
+    clearKeepAlive();
+    if (keepAlive !== null) {
+      keepAliveTimer = setTimer(() => {
+        keepAliveTimer = undefined;
+        // The held state is still current, so it is sampled now.
+        flush(now());
+      }, keepAlive);
+    }
+    transmit(timestamp);
+  }
+
+  function record(state, timestampMilliseconds) {
+    latest = state;
+    latestAt = isUsableTimestamp(timestampMilliseconds) ? timestampMilliseconds : now();
+    hasLatest = true;
+  }
+
+  return Object.freeze({
+    start(state, timestampMilliseconds) {
+      if (disposed || started) return;
+      started = true;
+      record(state, timestampMilliseconds);
+      flush();
+    },
+    update(state, updateOptions = {}) {
+      if (disposed) return "disposed";
+      if (hasLatest && !hasMeaningfulChange(latest, state)) return "unchanged";
+      record(state, updateOptions.timestampMilliseconds);
+      if (!started) return "notStarted";
+      const earliest = lastSentAt + minInterval;
+      if (updateOptions.immediate === true || now() >= earliest) {
+        flush();
+        return "sent";
+      }
+      if (trailingTimer === undefined) {
+        trailingTimer = setTimer(() => {
+          trailingTimer = undefined;
+          flush();
+        }, Math.max(0, earliest - now()));
+      }
+      return "deferred";
+    },
+    getStats: () => Object.freeze({ ...stats }),
+    dispose() {
+      disposed = true;
+      pending = false;
+      clearTrailing();
+      clearKeepAlive();
+    }
+  });
+}

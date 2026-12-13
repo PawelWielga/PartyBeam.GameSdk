@@ -1,4 +1,7 @@
-import { createGameContractV1Client, type PartyBeamSession, type PartyBeamRuntimeSignal } from "@partybeam/game-sdk";
+import {
+  createContinuousInputSender, createGameContractV1Client, resolveInputTimestamp,
+  type ContinuousInputUpdateResult, type PartyBeamSession, type PartyBeamRuntimeSignal
+} from "@partybeam/game-sdk";
 import { buildPackageDescriptor, createUnsignedIntegrityEnvelope, type DescriptorComponent } from "@partybeam/game-sdk/package-v1";
 import { buildPackage, checkPackage, type PackageManifest } from "@partybeam/game-sdk/package-tools";
 declare const producerManifest: PackageManifest;
@@ -34,3 +37,12 @@ void client.request("shell.launch", {});
 void client.request("timing.mapping.sample");
 // @ts-expect-error method-specific payload rejects unrelated fields
 void client.request("session.get", { playerId: "p1" });
+const control = createContinuousInputSender<{ steering: number }>(client, {
+  type: "race.control",
+  keepAliveMilliseconds: null,
+  hasMeaningfulChange: (previous, next) => Math.abs(next.steering - previous.steering) > 0.01,
+});
+control.start({ steering: 0 }, resolveInputTimestamp(undefined));
+const controlResult: ContinuousInputUpdateResult = control.update({ steering: 1 }, { immediate: true });
+const controlSent: number = control.getStats().sent;
+void controlResult; void controlSent;
