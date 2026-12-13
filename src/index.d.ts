@@ -1,6 +1,12 @@
 export const GAME_CONTRACT_VERSION: "1.0.0";
 export const MAX_REQUEST_BYTES: number;
 export const MAX_RESPONSE_BYTES: number;
+export const RUNTIME_BRIDGE_OBJECT_NAME: "partybeamRuntimeBridge";
+export const BRIDGE_CAPABILITIES_EVENT: "runtime.bridge.capabilities";
+export const CONTROLLER_INPUT_MESSAGE_TYPE: "controller.input";
+export const CONTRACT_BATCH_MESSAGE_TYPE: "contract.batch";
+/** Maximum outstanding requests on the port bridge (the navigation bridge keeps one). */
+export const MAX_PIPELINED_REQUESTS: number;
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 export interface PartyBeamPlayer { readonly playerId: string; readonly displayName: string; readonly isConnected: boolean }
 export interface PartyBeamSession {
@@ -85,7 +91,9 @@ export interface GameContractV1Events {
   "controller.projection": PartyBeamControllerProjection;
   "runtime.signal": PartyBeamRuntimeSignal;
   "timing.mapping.invalidated": PartyBeamTimingMappingInvalidated;
+  "runtime.bridge.capabilities": PartyBeamBridgeCapabilities;
 }
+export interface PartyBeamBridgeCapabilities { readonly fireAndForgetInput: boolean }
 export type GameContractRequestEnvelope = {
   readonly type: "contract.request"; readonly requestId: string; readonly method: string;
   readonly payload: Readonly<Record<string, JsonValue>>;
@@ -96,7 +104,23 @@ export type GameContractResponseEnvelope<T = JsonValue> =
 export interface GameContractEventEnvelope<T = JsonValue> {
   readonly type: "contract.event"; readonly event: string; readonly payload: T;
 }
-export type RuntimeBridgeMessage = GameContractRequestEnvelope | { readonly type: "runtime.ready" } | { readonly type: "runtime.fatal"; readonly message: string };
+export interface ControllerInputEnvelope {
+  readonly type: "controller.input";
+  readonly input: { readonly type: string; readonly payload: JsonValue; readonly peerTimestampMilliseconds?: number };
+}
+export interface GameContractBatchEnvelope {
+  readonly type: "contract.batch";
+  readonly messages: readonly (GameContractResponseEnvelope | GameContractEventEnvelope)[];
+}
+export type RuntimeBridgeMessage = GameContractRequestEnvelope | ControllerInputEnvelope | { readonly type: "runtime.ready" } | { readonly type: "runtime.fatal"; readonly message: string };
+/** Shape of the object a host injects with AndroidX `addWebMessageListener`. */
+export interface PartyBeamPortBridge {
+  postMessage(messageJson: string): void;
+  addEventListener?(type: "message", listener: (event: { readonly data: unknown }) => void): void;
+  removeEventListener?(type: "message", listener: (event: { readonly data: unknown }) => void): void;
+  onmessage?: ((event: { readonly data: unknown }) => void) | null;
+}
+export interface SendInputOptions { readonly peerTimestampMilliseconds?: number | null }
 export class GameContractRequestError extends Error { constructor(code: string, requestId: string); readonly code: string; readonly requestId: string }
 export function createRuntimeBridgeUri(message: RuntimeBridgeMessage): string;
 export function isPartyBeamRuntimeLocation(locationLike?: { readonly hostname?: string }): boolean;
@@ -109,6 +133,8 @@ export interface GameContractV1ClientOptions {
   readonly requestTimeoutMs?: number;
   readonly setTimer?: (callback: () => void, milliseconds: number) => unknown;
   readonly clearTimer?: (timer: unknown) => void;
+  /** Defaults to `window.partybeamRuntimeBridge` when present; `null` disables detection. */
+  readonly portBridge?: PartyBeamPortBridge | null;
 }
 export interface GameContractV1Client {
   request<M extends keyof GameContractV1Requests>(method: M, ...args:
@@ -116,6 +142,12 @@ export interface GameContractV1Client {
       ? [payload?: GameContractV1Requests[M]["payload"]]
       : [payload: GameContractV1Requests[M]["payload"]]): Promise<GameContractV1Requests[M]["result"]>;
   subscribe<E extends keyof GameContractV1Events>(event: E, handler: (payload: GameContractV1Events[E]) => void): () => void;
+  /**
+   * Sends controller input. Resolves immediately on fire-and-forget hosts; otherwise falls back to
+   * the serialized `controller.input.send` request and resolves when the host accepts it.
+   */
+  sendInput(type: string, payload: JsonValue, options?: SendInputOptions): Promise<void>;
+  getInputDelivery(): "fireAndForget" | "request";
   sendReady(): void;
   reportFatal(message: string): void;
   dispose(): void;

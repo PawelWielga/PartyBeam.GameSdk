@@ -2,6 +2,8 @@
   "request": { "type": "contract.request", "requestId": "fixture-1", "method": "session.get", "payload": {} },
   "session": { "gameId": "partybeam.reflex", "gameVersion": "0.1.0-alpha.1", "contractVersion": "1.0.0", "roster": [{ "playerId": "p1", "displayName": "Ada", "isConnected": true }] },
   "error": { "code": "contract.methodUnsupported" },
+  "controllerInput": { "type": "controller.input", "input": { "type": "game.press", "payload": { "button": "A" }, "peerTimestampMilliseconds": 12.5 } },
+  "batch": { "type": "contract.batch", "messages": [{ "type": "contract.event", "event": "input", "payload": { "n": 1 } }, { "type": "contract.event", "event": "input", "payload": { "n": 2 } }] },
   "events": [
     { "type": "contract.event", "event": "input", "payload": { "sequence": 1, "playerId": "p1", "type": "game.press", "payload": {}, "normalizedTimestampMilliseconds": 100, "authorityReceiveTimestampMilliseconds": 102, "timingQuality": { "roundTripMilliseconds": 4, "jitterMilliseconds": 1, "uncertaintyMilliseconds": 2, "isTrusted": true } } },
     { "type": "contract.event", "event": "player.presence", "payload": { "playerId": "p1", "state": "reconnecting", "timingQuality": null } },

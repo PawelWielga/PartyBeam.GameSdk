@@ -25,11 +25,32 @@ Top-level native content navigates to `partybeam-runtime://bridge/?message=<enco
 
 The default postMessage target origin is `*`, matching the existing opaque-origin browser sandbox. When the host origin is known, set `parentOrigin` to its exact origin; this also checks inbound message origin. This client never exposes a trusted shell bridge or implements networking, player binding, reconnect or synchronization.
 
-Requests are serialized on both bridges. Only one request is in flight per client, preventing native URI navigation loss. Its timeout starts on dispatch (default 5 seconds); queued requests wait their turn. IDs are unique across clients within the module instance and bounded to the host's 64-character limit. Create one client per game surface and use that client for readiness/fatal signals.
+On the navigation and iframe bridges, requests are serialized: only one request is in flight per client, which prevents native URI navigation loss and keeps the browser shell's per-message POSTs in order. On the reliable, ordered port bridge, up to `MAX_PIPELINED_REQUESTS` (32) independent requests are outstanding at once, and responses may settle out of order. Games that publish one private projection per player can send them with `Promise.all` instead of awaiting each in turn. Its timeout starts on dispatch (default 5 seconds); queued requests wait their turn. IDs are unique across clients within the module instance and bounded to the host's 64-character limit. Create one client per game surface and use that client for readiness/fatal signals.
 
 Payloads must be JSON-compatible objects and are serialized before queueing. The current host limits are 16 KiB UTF-8 for game-to-host messages and 64 KiB for host-to-game messages. Oversized/cyclic outbound payloads fail before dispatch; malformed, oversized, unknown and late inbound responses are ignored. Envelope validation does not validate every event payload or give authority to game-provided data; Platform retains execution/security validation.
 
 `GameContractRequestError` preserves host error code/request ID. SDK failures use `contract.requestTimeout` and `contract.clientDisposed`. Disposal removes both listeners, clears timers and rejects active/queued requests. Unsubscribe and dispose are idempotent. Event callbacks run synchronously; games own errors thrown by their callbacks.
+
+## Low-latency controller input
+
+Controllers should send input with `sendInput` instead of `request("controller.input.send")`:
+
+```ts
+button.addEventListener("pointerdown", event => {
+  void contract.sendInput("game.press", {}, { peerTimestampMilliseconds: event.timeStamp });
+});
+```
+
+`sendInput` picks the fastest safe delivery the host supports (`getInputDelivery()`):
+
+- **`fireAndForget`** – the message `{ type: "controller.input", input: { type, payload, peerTimestampMilliseconds? } }` is posted immediately, is not queued behind requests and produces no `contract.response`. The returned promise is already resolved. Used when the host injected `window.partybeamRuntimeBridge` (AndroidX `addWebMessageListener`, a reliable ordered channel) or the browser parent announced `runtime.bridge.capabilities` with `{ fireAndForgetInput: true }`. Inputs sent this way can arrive ahead of requests still waiting in the queue. The navigation bridge always uses the serialized request path.
+- **`request`** – fallback for older hosts and for the navigation bridge, where two navigations can cancel each other. Input becomes the serialized `controller.input.send` request exactly as before; the promise settles with the host response.
+
+Host rejections of fire-and-forget input are reported by the host through diagnostics, not per message. Use `event.timeStamp` (same time origin as `performance.now()`) so the timestamp reflects the touch, not the moment the message was built.
+
+### Port bridge and batching
+
+When `window.partybeamRuntimeBridge` exists, every game → host message is sent as a string with its `postMessage` and host → game text arrives as its `message` event (`onmessage` is used when `addEventListener` is absent). Hosts may deliver several messages in one hop as `{ type: "contract.batch", messages: [...] }`; each item is processed in order, nested batches are ignored. Text from the port and browser bridges is size-checked before parsing; native `contract.event` objects are not re-serialized for a size check because the host already bounds them.
 
 ## Current v1 models
 
