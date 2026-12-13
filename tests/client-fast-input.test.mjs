@@ -93,6 +93,29 @@ test("navigation host without capability falls back to the serialized controller
   client.dispose();
 });
 
+test("a capabilities event cannot enable fire-and-forget on the navigation bridge", async () => {
+  const host = new Target(); host.parent = host;
+  const sent = [];
+  const client = createGameContractV1Client({
+    window: host, ...noTimers,
+    navigate: uri => sent.push(JSON.parse(new URL(uri).searchParams.get("message")))
+  });
+  const deliver = detail => host.emit("partybeam:contract-message", { detail });
+  const first = client.request("session.get");
+  deliver({ type: "contract.event", event: BRIDGE_CAPABILITIES_EVENT, payload: { fireAndForgetInput: true } });
+  assert.equal(client.getInputDelivery(), "request");
+
+  const input = client.sendInput("game.press", {});
+  assert.equal(sent.length, 1);
+  deliver({ type: "contract.response", requestId: sent[0].requestId, ok: true, payload: {} });
+  await first;
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].method, "controller.input.send");
+  deliver({ type: "contract.response", requestId: sent[1].requestId, ok: true, payload: {} });
+  await input;
+  client.dispose();
+});
+
 test("capabilities event enables fire-and-forget on browser bridge and can be withdrawn", async () => {
   const host = new Target();
   const sent = [];

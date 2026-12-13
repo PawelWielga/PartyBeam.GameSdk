@@ -43,7 +43,7 @@ button.addEventListener("pointerdown", event => {
 
 `sendInput` picks the fastest safe delivery the host supports (`getInputDelivery()`):
 
-- **`fireAndForget`** – the message `{ type: "controller.input", input: { type, payload, peerTimestampMilliseconds? } }` is posted immediately, is not queued behind requests and produces no `contract.response`. The returned promise is already resolved. Used when the host injected `window.partybeamRuntimeBridge` (AndroidX `addWebMessageListener`, a reliable ordered channel) or announced `runtime.bridge.capabilities` with `{ fireAndForgetInput: true }`.
+- **`fireAndForget`** – the message `{ type: "controller.input", input: { type, payload, peerTimestampMilliseconds? } }` is posted immediately, is not queued behind requests and produces no `contract.response`. The returned promise is already resolved. Used when the host injected `window.partybeamRuntimeBridge` (AndroidX `addWebMessageListener`, a reliable ordered channel) or the browser parent announced `runtime.bridge.capabilities` with `{ fireAndForgetInput: true }`. Inputs sent this way can arrive ahead of requests still waiting in the queue. The navigation bridge always uses the serialized request path.
 - **`request`** – fallback for older hosts and for the navigation bridge, where two navigations can cancel each other. Input becomes the serialized `controller.input.send` request exactly as before; the promise settles with the host response.
 
 Host rejections of fire-and-forget input are reported by the host through diagnostics, not per message. Use `event.timeStamp` (same time origin as `performance.now()`) so the timestamp reflects the touch, not the moment the message was built.

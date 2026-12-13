@@ -183,7 +183,7 @@ export function createGameContractV1Client(options = {}) {
         && Object.prototype.hasOwnProperty.call(message, "payload")) {
       if (message.event === BRIDGE_CAPABILITIES_EVENT && isObject(message.payload)
           && typeof message.payload.fireAndForgetInput === "boolean") {
-        fireAndForgetInput = !!portBridge || message.payload.fireAndForgetInput;
+        fireAndForgetInput = !!portBridge || (useBrowserBridge && message.payload.fireAndForgetInput);
       }
       for (const handler of [...(subscribers.get(message.event) ?? [])]) handler(message.payload);
     }
