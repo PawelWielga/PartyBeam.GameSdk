@@ -48,7 +48,7 @@ export interface PartyBeamCapabilityResult {
   readonly capability: string; readonly availability: "unknown" | "available" | "denied" | "unavailable";
   readonly reasonCode: string | null;
 }
-export type PartyBeamCapability = "internetAccess" | "camera" | "microphone" | "location" | "gyroscope" | "accelerometer" | "haptics";
+export type PartyBeamCapability = "internetAccess" | "camera" | "microphone" | "location" | "gyroscope" | "accelerometer" | "haptics" | "gamepad";
 export interface PartyBeamNetworkRequest {
   readonly method: string; readonly url: string; readonly headers?: Readonly<Record<string, string>>;
   readonly bodyBase64?: string | null; readonly contentType?: string | null;
@@ -155,6 +155,33 @@ export interface GameContractV1Client {
 export function createGameContractV1Client(options?: GameContractV1ClientOptions): GameContractV1Client;
 /** `event.timeStamp` in the `performance.now()` origin; falls back to `now()` for missing or legacy epoch values. */
 export function resolveInputTimestamp(event: { readonly timeStamp?: number } | null | undefined, now?: () => number): number;
+/**
+ * Input type PartyBeam sends for a player's physical gamepad, connected to the shared-screen host
+ * or to the player's phone. Requires the optional manifest capability `gamepad`.
+ */
+export const GAMEPAD_INPUT_TYPE: "partybeam.gamepad.v1";
+/** Complete logical gamepad state. Sticks are -1..1 with x right and y down, triggers 0..1. */
+export interface PartyBeamGamepadState {
+  /** Left stick or D-pad. */
+  readonly move: { readonly x: number; readonly y: number };
+  /** Right stick. */
+  readonly look: { readonly x: number; readonly y: number };
+  readonly leftTrigger: number; readonly rightTrigger: number;
+  /** Bottom face button (A / cross). */
+  readonly primary: boolean;
+  /** Right face button (B / circle). */
+  readonly secondary: boolean;
+  /** Left face button (X / square). */
+  readonly tertiary: boolean;
+  /** Top face button (Y / triangle). */
+  readonly quaternary: boolean;
+  readonly leftShoulder: boolean; readonly rightShoulder: boolean;
+  /** Start / Options. */
+  readonly menu: boolean;
+}
+export const NEUTRAL_GAMEPAD_STATE: PartyBeamGamepadState;
+/** Validates a `GAMEPAD_INPUT_TYPE` payload; `null` when it is malformed. */
+export function parseGamepadState(payload: unknown): PartyBeamGamepadState | null;
 export interface ContinuousInputSenderOptions<T extends JsonValue = JsonValue> {
   /** Game input type passed to `sendInput`. */
   readonly type: string;

@@ -216,6 +216,14 @@ test("producer rejects missing/extra sources and missing entry points", () => {
   assert.throws(() => buildPackage(entry), /component.entryPoint/);
 });
 
+test("gamepad is accepted only as an optional capability", () => {
+  const optional = input();
+  optional.manifest.capabilities = { required: [], optional: ["gamepad"] };
+  assert.deepEqual(checkPackage(buildPackage(optional).bytes, { allowUnsigned: true }).manifest.capabilities.optional, ["gamepad"]);
+  const required = input();
+  required.manifest.capabilities = { required: ["gamepad"], optional: [] };
+  assert.throws(() => buildPackage(required), error => error.code === "manifest.gamepadCapabilityRequired");
+});
 test("controllerOrientation is optional, limited to controller components and enumerated", () => {
   const portrait = input();
   const controller = portrait.manifest.components.find(c => c.kind !== "tv");

@@ -206,7 +206,7 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "enum": ["camera", "microphone", "location", "gyroscope", "accelerometer", "haptics", "internetAccess"]
+        "enum": ["camera", "microphone", "location", "gyroscope", "accelerometer", "haptics", "internetAccess", "gamepad"]
       }
     }
   }

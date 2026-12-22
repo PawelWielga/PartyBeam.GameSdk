@@ -77,6 +77,29 @@ throttleButton.addEventListener("pointerdown", event => {
 
 `resolveInputTimestamp(event)` returns `event.timeStamp` in the `performance.now()` origin and falls back to `performance.now()` for missing or legacy epoch-based values.
 
+### Physical gamepads
+
+A game that lists `gamepad` under `capabilities.optional` accepts players with a physical gamepad. PartyBeam reads the device and sends `partybeam.gamepad.v1` input, identical for a gamepad connected to the player's phone and one connected to the shared-screen host.
+
+```js
+import { GAMEPAD_INPUT_TYPE, NEUTRAL_GAMEPAD_STATE, parseGamepadState } from "@partybeam/game-sdk";
+
+contract.subscribe("input", input => {
+  if (input.type !== GAMEPAD_INPUT_TYPE) return;
+  const state = parseGamepadState(input.payload);
+  if (state) gamepads.set(input.playerId, state); // state.move.x, state.primary, state.rightTrigger, ...
+});
+contract.subscribe("player.presence", ({ playerId, state }) => {
+  if (state !== "connected") gamepads.set(playerId, NEUTRAL_GAMEPAD_STATE);
+});
+```
+
+- Each message is the complete state. Only changes are sent, so a state holds until the next message: do not apply a freshness timeout to it.
+- Detect a press by comparing with the previous state.
+- A phone player may use touch and gamepad at the same time; combine both sources instead of letting the last one win.
+- A player whose gamepad is connected to the shared-screen host has no phone. The host sends one neutral state for that player at game start. Every action the player needs, including menus, must work from the gamepad, and nothing essential may be shown only in a private projection.
+- `gamepad` cannot be required: phones always have to be able to play.
+
 ### Port bridge and batching
 
 When `window.partybeamRuntimeBridge` exists, every game → host message is sent as a string with its `postMessage` and host → game text arrives as its `message` event (`onmessage` is used when `addEventListener` is absent). Hosts may deliver several messages in one hop as `{ type: "contract.batch", messages: [...] }`; each item is processed in order, nested batches are ignored. Text from the port and browser bridges is size-checked before parsing; native `contract.event` objects are not re-serialized for a size check because the host already bounds them.
