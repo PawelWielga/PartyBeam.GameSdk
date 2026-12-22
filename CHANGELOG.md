@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.6
 
 - Add `createContinuousInputSender()` for continuous controls: rate-limited latest-state sends with a trailing send, keep-alive, and one-in-flight coalescing on `request` delivery (#28).
 - Add `resolveInputTimestamp()` for input event timestamps in the `performance.now()` origin (#28).

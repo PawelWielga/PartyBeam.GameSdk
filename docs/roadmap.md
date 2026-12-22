@@ -197,8 +197,11 @@ Device-communication latency is the current product priority. SDK part (PR #27, 
 - [x] `contract.batch` and `runtime.bridge.capabilities` host envelopes;
 - [x] no inbound re-serialization for size checks (#25);
 - [x] `controllerInput` / `batch` fixtures for cross-repo conformance;
-- [ ] Platform host side merged (Platform #387, #388);
-- [ ] Reflex / RacingLab / Grimcellar pins bumped to alpha.5 (consumer PRs already feature-detect `sendInput`);
+- [x] Platform host side merged (Platform #387, #388);
+- [x] Reflex / RacingLab / Grimcellar pins bumped to alpha.5;
+- [x] `0.1.0-alpha.6`: `createContinuousInputSender()`, `resolveInputTimestamp()` and a client that runs without `globalThis` (#28, #29);
+- [ ] Reflex / RacingLab / Grimcellar pins bumped to alpha.6;
+- [ ] RacingLab uses `createContinuousInputSender()` instead of its own scheduler;
 - [ ] Platform pinned artifact updated and conformance tests extended to `controllerInput`;
 - [ ] real-device A→B/C/D comparison recorded (RacingLab telemetry).
 
