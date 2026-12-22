@@ -153,3 +153,38 @@ export interface GameContractV1Client {
   dispose(): void;
 }
 export function createGameContractV1Client(options?: GameContractV1ClientOptions): GameContractV1Client;
+/** `event.timeStamp` in the `performance.now()` origin; falls back to `now()` for missing or legacy epoch values. */
+export function resolveInputTimestamp(event: { readonly timeStamp?: number } | null | undefined, now?: () => number): number;
+export interface ContinuousInputSenderOptions<T extends JsonValue = JsonValue> {
+  /** Game input type passed to `sendInput`. */
+  readonly type: string;
+  /** Minimum spacing of change-triggered sends; later changes get one trailing send. Default 16. */
+  readonly minIntervalMilliseconds?: number;
+  /** Re-send interval for an unchanged state, or `null` to disable. Default 100. */
+  readonly keepAliveMilliseconds?: number | null;
+  /** Default: the JSON forms differ. Use it for dead zones / epsilons. */
+  readonly hasMeaningfulChange?: (previous: T, next: T) => boolean;
+  readonly now?: () => number;
+  readonly setTimer?: (callback: () => void, milliseconds: number) => unknown;
+  readonly clearTimer?: (timer: unknown) => void;
+  /** Called for send failures; failures never stop later sends. */
+  readonly onError?: (error: unknown) => void;
+}
+export interface ContinuousInputUpdateOptions {
+  /** Bypass the rate limit (buttons, pedals). */
+  readonly immediate?: boolean;
+  /** Sample time in the `performance.now()` origin; defaults to `now()`. */
+  readonly timestampMilliseconds?: number;
+}
+export type ContinuousInputUpdateResult = "sent" | "deferred" | "unchanged" | "notStarted" | "disposed";
+export interface ContinuousInputSenderStats { readonly sent: number; readonly coalesced: number; readonly failed: number }
+export interface ContinuousInputSender<T extends JsonValue = JsonValue> {
+  /** Sends the initial state and starts the keep-alive. */
+  start(state: T, timestampMilliseconds?: number): void;
+  update(state: T, options?: ContinuousInputUpdateOptions): ContinuousInputUpdateResult;
+  getStats(): ContinuousInputSenderStats;
+  dispose(): void;
+}
+export function createContinuousInputSender<T extends JsonValue = JsonValue>(
+  client: Pick<GameContractV1Client, "sendInput"> & Partial<Pick<GameContractV1Client, "getInputDelivery">>,
+  options: ContinuousInputSenderOptions<T>): ContinuousInputSender<T>;

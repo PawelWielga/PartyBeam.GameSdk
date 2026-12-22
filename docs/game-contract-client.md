@@ -48,6 +48,35 @@ button.addEventListener("pointerdown", event => {
 
 Host rejections of fire-and-forget input are reported by the host through diagnostics, not per message. Use `event.timeStamp` (same time origin as `performance.now()`) so the timestamp reflects the touch, not the moment the message was built.
 
+### Continuous controls
+
+For steering, sticks and sliders, `createContinuousInputSender(client, options)` decides *when* to call `sendInput` so games do not have to rebuild that logic:
+
+```js
+import { createContinuousInputSender, resolveInputTimestamp } from "@partybeam/game-sdk";
+
+const steering = createContinuousInputSender(contract, {
+  type: "race.control",
+  // optional: minIntervalMilliseconds (16), keepAliveMilliseconds (100, null = off),
+  // hasMeaningfulChange(previous, next) for dead zones, onError(error)
+});
+steering.start({ steering: 0, throttle: 0 });
+window.addEventListener("deviceorientation", event => {
+  steering.update(readControls(), { timestampMilliseconds: resolveInputTimestamp(event) });
+});
+throttleButton.addEventListener("pointerdown", event => {
+  steering.update(readControls(), { immediate: true, timestampMilliseconds: resolveInputTimestamp(event) });
+});
+```
+
+- A meaningful change is sent at once, then at most once per `minIntervalMilliseconds`; changes inside that window produce one trailing send of the newest state. `immediate: true` skips the limit (buttons, pedals).
+- The keep-alive re-sends an unchanged state with a fresh sample time, so host or game freshness guards do not expire while the player holds still.
+- On `request` delivery at most one send is in flight and only the newest state follows it; obsolete samples are never queued. `getStats()` reports `sent`, `coalesced` and `failed`.
+- `peerTimestampMilliseconds` is the sample time passed to `update`/`start` (default `now()`); keep-alives use the time they come due, also when they wait behind an in-flight request.
+- States are sent as given; pass a new object per update.
+
+`resolveInputTimestamp(event)` returns `event.timeStamp` in the `performance.now()` origin and falls back to `performance.now()` for missing or legacy epoch-based values.
+
 ### Port bridge and batching
 
 When `window.partybeamRuntimeBridge` exists, every game → host message is sent as a string with its `postMessage` and host → game text arrives as its `message` event (`onmessage` is used when `addEventListener` is absent). Hosts may deliver several messages in one hop as `{ type: "contract.batch", messages: [...] }`; each item is processed in order, nested batches are ignored. Text from the port and browser bridges is size-checked before parsing; native `contract.event` objects are not re-serialized for a size check because the host already bounds them.

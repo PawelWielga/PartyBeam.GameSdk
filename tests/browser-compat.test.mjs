@@ -27,3 +27,22 @@ test("browser client handles responses/events without Object.hasOwn", async () =
   assert.equal(received[0].value, 1);
   client.dispose();
 });
+
+test("browser client loads and works without globalThis (stock API 28 WebView)", async () => {
+  const context = vm.createContext({ TextEncoder, setTimeout, clearTimeout, URL });
+  vm.runInContext("var self = this; delete this.globalThis;", context);
+  assert.equal(vm.runInContext("typeof globalThis", context), "undefined");
+  const source = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  vm.runInContext(source.replace(/\bexport /g, "") + "\nself.createClient = createGameContractV1Client;", context);
+  const listeners = new Map(), sent = [];
+  const client = context.createClient({
+    eventTarget: { addEventListener: (name, handler) => listeners.set(name, handler),
+      removeEventListener: name => listeners.delete(name) },
+    navigate: uri => sent.push(JSON.parse(new URL(uri).searchParams.get("message")))
+  });
+  const pending = client.request("session.get");
+  listeners.get("partybeam:contract-message")({ detail: {
+    type: "contract.response", requestId: sent[0].requestId, ok: true, payload: { id: "session" } } });
+  assert.equal((await pending).id, "session");
+  client.dispose();
+});
