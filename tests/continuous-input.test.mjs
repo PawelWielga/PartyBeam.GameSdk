@@ -166,6 +166,62 @@ test("request delivery keeps one send in flight and follows it with only the new
   assert.equal(client.sent.length, 2);
 });
 
+test("a keep-alive waiting for an in-flight request keeps its own sample time", async () => {
+  const c = clock();
+  const client = fakeClient("request");
+  const s = sender(client, c);
+  s.start({ steering: 0.5 }, 1000);
+  await c.advance(250);
+  assert.equal(client.sent.length, 1);
+  client.settles[0].resolve();
+  await flushMicrotasks();
+  assert.deepEqual(client.sent[1], { type: "race.control", payload: { steering: 0.5 }, timestamp: 1200 },
+    "the last keep-alive was sampled at 1200, not at the original 1000");
+  s.dispose();
+});
+
+test("a state sent after an in-flight request counts towards the rate limit and is not repeated", async () => {
+  const c = clock();
+  const client = fakeClient("request");
+  const s = sender(client, c, { keepAliveMilliseconds: null });
+  s.start({ steering: 0 }, 1000);
+  await c.advance(16);
+  s.update({ steering: 0.1 });
+  await c.advance(4);
+  s.update({ steering: 0.2 });
+  await c.advance(1);
+  client.settles[0].resolve();
+  await flushMicrotasks();
+  assert.deepEqual(client.sent.map(item => item.payload.steering), [0, 0.2]);
+  client.settles[1].resolve();
+  await flushMicrotasks();
+  await c.advance(4);
+  assert.equal(s.update({ steering: 0.3 }), "deferred", "1025 is within 16 ms of the send at 1021");
+  await c.advance(11);
+  assert.equal(client.sent.length, 2, "nothing before 1037, and no duplicate of the state sent at 1021");
+  await c.advance(1);
+  assert.deepEqual(client.sent.map(item => item.payload.steering), [0, 0.2, 0.3]);
+});
+
+test("an immediate update behind an in-flight request is sent as soon as it settles; others wait", async () => {
+  for (const [immediate, expected] of [[true, 1005], [false, 1016]]) {
+    const c = clock();
+    const client = fakeClient("request");
+    const at = [];
+    const send = client.sendInput;
+    client.sendInput = (...args) => { at.push(c.now()); return send(...args); };
+    const s = sender(client, c, { keepAliveMilliseconds: null });
+    s.start({ throttle: 0 });
+    await c.advance(2);
+    s.update({ throttle: 1 }, { immediate });
+    await c.advance(3);
+    client.settles[0].resolve();
+    await flushMicrotasks();
+    await c.advance(30);
+    assert.deepEqual(at, [1000, expected]);
+  }
+});
+
 test("send failures are counted and reported without stopping later sends", async () => {
   const c = clock();
   const client = fakeClient("request");

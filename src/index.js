@@ -335,6 +335,7 @@ export function createContinuousInputSender(client, options) {
   let keepAliveTimer;
   let inFlight = false;
   let pending = false;
+  let pendingImmediate = false;
   const stats = { sent: 0, coalesced: 0, failed: 0 };
 
   const fail = (error) => {
@@ -348,17 +349,41 @@ export function createContinuousInputSender(client, options) {
     if (keepAliveTimer !== undefined) { clearTimer(keepAliveTimer); keepAliveTimer = undefined; }
   };
 
-  function transmit(timestamp) {
+  function armKeepAlive() {
+    clearKeepAlive();
+    if (keepAlive === null) return;
+    keepAliveTimer = setTimer(() => {
+      keepAliveTimer = undefined;
+      // The held state is still current, so it is sampled now, even if it has to wait for an in-flight send.
+      latestAt = now();
+      flush();
+    }, keepAlive);
+  }
+
+  function scheduleTrailing() {
+    if (trailingTimer !== undefined) return;
+    trailingTimer = setTimer(() => {
+      trailingTimer = undefined;
+      flush();
+    }, Math.max(0, lastSentAt + minInterval - now()));
+  }
+
+  /** Sends the latest state now, or marks it to follow the send that is in flight. */
+  function flush(immediate = false) {
     if (disposed) return;
+    clearTrailing();
+    armKeepAlive();
     if (inFlight) {
       pending = true;
+      pendingImmediate = pendingImmediate || immediate;
       stats.coalesced += 1;
       return;
     }
+    lastSentAt = now();
     const fireAndForget = typeof client.getInputDelivery === "function" && client.getInputDelivery() === "fireAndForget";
     let result;
     try {
-      result = client.sendInput(type, latest, { peerTimestampMilliseconds: timestamp ?? latestAt });
+      result = client.sendInput(type, latest, { peerTimestampMilliseconds: latestAt });
     } catch (error) {
       fail(error);
       return;
@@ -371,26 +396,13 @@ export function createContinuousInputSender(client, options) {
     inFlight = true;
     Promise.resolve(result).catch(fail).finally(() => {
       inFlight = false;
-      if (pending && !disposed) {
-        pending = false;
-        transmit();
-      }
+      if (disposed || !pending) return;
+      const bypassLimit = pendingImmediate;
+      pending = false;
+      pendingImmediate = false;
+      if (bypassLimit || now() >= lastSentAt + minInterval) flush();
+      else scheduleTrailing();
     });
-  }
-
-  function flush(timestamp) {
-    if (disposed) return;
-    clearTrailing();
-    lastSentAt = now();
-    clearKeepAlive();
-    if (keepAlive !== null) {
-      keepAliveTimer = setTimer(() => {
-        keepAliveTimer = undefined;
-        // The held state is still current, so it is sampled now.
-        flush(now());
-      }, keepAlive);
-    }
-    transmit(timestamp);
   }
 
   function record(state, timestampMilliseconds) {
@@ -411,17 +423,12 @@ export function createContinuousInputSender(client, options) {
       if (hasLatest && !hasMeaningfulChange(latest, state)) return "unchanged";
       record(state, updateOptions.timestampMilliseconds);
       if (!started) return "notStarted";
-      const earliest = lastSentAt + minInterval;
-      if (updateOptions.immediate === true || now() >= earliest) {
-        flush();
+      const immediate = updateOptions.immediate === true;
+      if (immediate || now() >= lastSentAt + minInterval) {
+        flush(immediate);
         return "sent";
       }
-      if (trailingTimer === undefined) {
-        trailingTimer = setTimer(() => {
-          trailingTimer = undefined;
-          flush();
-        }, Math.max(0, earliest - now()));
-      }
+      scheduleTrailing();
       return "deferred";
     },
     getStats: () => Object.freeze({ ...stats }),

@@ -72,7 +72,7 @@ throttleButton.addEventListener("pointerdown", event => {
 - A meaningful change is sent at once, then at most once per `minIntervalMilliseconds`; changes inside that window produce one trailing send of the newest state. `immediate: true` skips the limit (buttons, pedals).
 - The keep-alive re-sends an unchanged state with a fresh sample time, so host or game freshness guards do not expire while the player holds still.
 - On `request` delivery at most one send is in flight and only the newest state follows it; obsolete samples are never queued. `getStats()` reports `sent`, `coalesced` and `failed`.
-- `peerTimestampMilliseconds` is the sample time passed to `update`/`start` (default `now()`); keep-alives use the send time.
+- `peerTimestampMilliseconds` is the sample time passed to `update`/`start` (default `now()`); keep-alives use the time they come due, also when they wait behind an in-flight request.
 - States are sent as given; pass a new object per update.
 
 `resolveInputTimestamp(event)` returns `event.timeStamp` in the `performance.now()` origin and falls back to `performance.now()` for missing or legacy epoch-based values.
