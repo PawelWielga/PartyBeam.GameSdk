@@ -1,3 +1,5 @@
+// `globalThis` needs Chrome 71; stock Android 9 (API 28) WebViews ship Chrome 66.
+const globalScope = typeof globalThis === "object" ? globalThis : self;
 const CONTRACT_EVENT_NAME = "partybeam:contract-message";
 export const GAME_CONTRACT_VERSION = "1.0.0";
 /** Name of the host-injected WebMessage bridge object (AndroidX `addWebMessageListener`). */
@@ -54,7 +56,7 @@ export class GameContractRequestError extends Error {
   }
 }
 
-export function isPartyBeamRuntimeLocation(locationLike = globalThis.location) {
+export function isPartyBeamRuntimeLocation(locationLike = globalScope.location) {
   return typeof locationLike?.hostname === "string"
     && locationLike.hostname.endsWith(".runtime.partybeam.invalid");
 }
@@ -64,7 +66,7 @@ export function createRuntimeBridgeUri(message) {
 }
 
 export function createGameContractV1Client(options = {}) {
-  const hostWindow = options.window ?? globalThis.window;
+  const hostWindow = options.window ?? globalScope.window;
   const eventTarget = options.eventTarget ?? hostWindow;
   const parent = hostWindow?.parent;
   const portBridge = options.portBridge === undefined ? findPortBridge(hostWindow) : options.portBridge;
@@ -74,8 +76,8 @@ export function createGameContractV1Client(options = {}) {
   const useBrowserBridge = !portBridge && !!parent && parent !== hostWindow;
   const navigate = options.navigate ?? ((uri) => hostWindow.location.assign(uri));
   const parentOrigin = options.parentOrigin ?? "*";
-  const setTimer = options.setTimer ?? globalThis.setTimeout;
-  const clearTimer = options.clearTimer ?? globalThis.clearTimeout;
+  const setTimer = options.setTimer ?? globalScope.setTimeout;
+  const clearTimer = options.clearTimer ?? globalScope.clearTimeout;
   const requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
   if (!eventTarget || typeof eventTarget.addEventListener !== "function"
       || typeof eventTarget.removeEventListener !== "function") {
@@ -282,7 +284,7 @@ export function createGameContractV1Client(options = {}) {
  * Returns an input event's `timeStamp` in the `performance.now()` time origin. Falls back to
  * `now()` when the event has no usable value or reports a legacy epoch-based one.
  */
-export function resolveInputTimestamp(event, now = () => globalThis.performance.now()) {
+export function resolveInputTimestamp(event, now = () => globalScope.performance.now()) {
   const current = now();
   const timestamp = event?.timeStamp;
   return typeof timestamp === "number" && Number.isFinite(timestamp) && timestamp > 0 && timestamp <= current + 1
@@ -313,9 +315,9 @@ export function createContinuousInputSender(client, options) {
     throw new RangeError("keepAliveMilliseconds must be a positive number or null.");
   }
   const hasMeaningfulChange = options.hasMeaningfulChange ?? ((previous, next) => !sameJson(previous, next));
-  const now = options.now ?? (() => globalThis.performance.now());
-  const setTimer = options.setTimer ?? ((callback, milliseconds) => globalThis.setTimeout(callback, milliseconds));
-  const clearTimer = options.clearTimer ?? ((timer) => globalThis.clearTimeout(timer));
+  const now = options.now ?? (() => globalScope.performance.now());
+  const setTimer = options.setTimer ?? ((callback, milliseconds) => globalScope.setTimeout(callback, milliseconds));
+  const clearTimer = options.clearTimer ?? ((timer) => globalScope.clearTimeout(timer));
   const onError = options.onError;
   if (typeof hasMeaningfulChange !== "function" || typeof now !== "function"
       || typeof setTimer !== "function" || typeof clearTimer !== "function"
