@@ -55,3 +55,9 @@ To repeat the integration proof, supply a JSON file with a `consumers` array to 
 Checkout paths resolve from the current working directory. The tool archives exact Git commits into ignored `.proof` directories, installs producer dependencies, runs their normal package commands, and checks archives against an installed SDK tarball. It does not modify consumer checkouts or publish anything. `testedTarballSha256` identifies the actual tarball used for the recorded run, which predates adding the generated fixtures; it is not a release-tarball identity. The legacy producers have no committed lockfiles and some ZIPs include timestamps, so regenerated outer hashes may differ. This is exact-byte compatibility proof, not a claim of deterministic whole-package builds; G04 owns that gate.
 
 Local validation: 120 SDK tests plus TypeScript declarations, 94 Reflex tests against the packed SDK, 21 Grimcellar tests, 41 RacingLab tests, and 80 existing Platform package tests via its direct xUnit executable. The Platform `dotnet test` MTP invocation discovered zero tests; that invocation is not counted as passing. No TV/browser/device E2E or publisher trust proof is claimed.
+
+## Controller orientation
+
+A controller component (`androidController` or `browserController`) may declare `controllerOrientation`: `any`, `portrait` or `landscape`. Omitting it means `any`. A host that supports it locks the phone to that orientation while the game's controller surface is shown and restores its own orientation afterwards; a host that cannot lock (for example a browser controller) ignores it, so games should still handle the other orientation themselves (for example with a "rotate your phone" hint). `tv` components must not set it.
+
+The field is additive to the v1 schema, but schema-strict consumers pinned to an earlier GameSdk reject manifests that contain it. Producers should set it only when their target Platform and Catalog pin a GameSdk version that includes it.

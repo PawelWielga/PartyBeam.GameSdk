@@ -6,6 +6,12 @@ export interface PackageComponent {
   entryPoint: string;
   runtimeLocales: readonly string[];
   sha256?: string;
+  /**
+   * Controller components only: orientation the host should lock the phone to while the game
+   * runs. Omitted means "any". Hosts pinned to an older GameSdk schema reject manifests that
+   * set it, so only set it for hosts that support it.
+   */
+  controllerOrientation?: "any" | "portrait" | "landscape";
 }
 export interface PackageManifest {
   schemaVersion: 1;

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Manifest v1: optional `controllerOrientation` (`any` | `portrait` | `landscape`) on controller components, so a host can lock the phone orientation while a game runs. Semantic validation rejects it on `tv` components (`manifest.controllerOrientation`).
+- Compatibility: manifests that omit the field are unchanged. Hosts and catalogs pinned to an older schema reject manifests that set it, so games should set it only once their target hosts pin a GameSdk version that contains it.
+
 ## 0.1.0-alpha.6
 
 - Add `createContinuousInputSender()` for continuous controls: rate-limited latest-state sends with a trailing send, keep-alive, and one-in-flight coalescing on `request` delivery (#28).
