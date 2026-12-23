@@ -105,6 +105,7 @@ export function validateManifest(manifest) {
     catch { warnings.push("Invalid supportUrl is ignored at runtime."); }
   }
   const { required, optional } = manifest.capabilities;
+  need(!required.includes("gamepad"), "manifest.gamepadCapabilityRequired", "gamepad can only be an optional capability.");
   need(!required.some(c => optional.includes(c)), "manifest.capabilityOverlap", "A capability cannot be required and optional.");
   const internet = [...required, ...optional].includes("internetAccess");
   need(internet === (manifest.network.outboundAllowlist.length > 0), "manifest.network", "internetAccess and nonempty HTTPS allowlist must be declared together.");

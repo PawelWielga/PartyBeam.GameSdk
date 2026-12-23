@@ -292,6 +292,39 @@ export function resolveInputTimestamp(event, now = () => globalScope.performance
     : current;
 }
 
+/** Input type PartyBeam sends for a player's physical gamepad (manifest capability `gamepad`). */
+export const GAMEPAD_INPUT_TYPE = "partybeam.gamepad.v1";
+
+const GAMEPAD_BUTTONS = ["primary", "secondary", "tertiary", "quaternary", "leftShoulder", "rightShoulder", "menu"];
+const inRange = (value, minimum, maximum) => typeof value === "number" && value >= minimum && value <= maximum;
+const parseStick = (value) => isObject(value) && inRange(value.x, -1, 1) && inRange(value.y, -1, 1)
+  ? Object.freeze({ x: value.x, y: value.y })
+  : null;
+
+/**
+ * Validates a `GAMEPAD_INPUT_TYPE` payload. Every message is the complete state and holds until
+ * the next one, so do not expire it. Returns null for a malformed payload; unknown extra fields
+ * are ignored.
+ */
+export function parseGamepadState(payload) {
+  if (!isObject(payload)) return null;
+  const move = parseStick(payload.move);
+  const look = parseStick(payload.look);
+  if (!move || !look || !inRange(payload.leftTrigger, 0, 1) || !inRange(payload.rightTrigger, 0, 1)) return null;
+  const state = { move, look, leftTrigger: payload.leftTrigger, rightTrigger: payload.rightTrigger };
+  for (const button of GAMEPAD_BUTTONS) {
+    if (typeof payload[button] !== "boolean") return null;
+    state[button] = payload[button];
+  }
+  return Object.freeze(state);
+}
+
+export const NEUTRAL_GAMEPAD_STATE = parseGamepadState({
+  move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, leftTrigger: 0, rightTrigger: 0,
+  primary: false, secondary: false, tertiary: false, quaternary: false,
+  leftShoulder: false, rightShoulder: false, menu: false,
+});
+
 const isUsableTimestamp = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const sameJson = (previous, next) => Object.is(previous, next) || JSON.stringify(previous) === JSON.stringify(next);
 

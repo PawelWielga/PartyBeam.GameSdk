@@ -46,3 +46,10 @@ control.start({ steering: 0 }, resolveInputTimestamp(undefined));
 const controlResult: ContinuousInputUpdateResult = control.update({ steering: 1 }, { immediate: true });
 const controlSent: number = control.getStats().sent;
 void controlResult; void controlSent;
+
+import { GAMEPAD_INPUT_TYPE, NEUTRAL_GAMEPAD_STATE, parseGamepadState, type PartyBeamGamepadState } from "@partybeam/game-sdk";
+client.subscribe("input", (input) => {
+  const gamepad: PartyBeamGamepadState = (input.type === GAMEPAD_INPUT_TYPE && parseGamepadState(input.payload)) || NEUTRAL_GAMEPAD_STATE;
+  const steering: number = gamepad.move.x;
+  void steering;
+});
