@@ -148,8 +148,14 @@ export interface GameContractV1Client {
    */
   sendInput(type: string, payload: JsonValue, options?: SendInputOptions): Promise<void>;
   getInputDelivery(): "fireAndForget" | "request";
+  /** On the navigation bridge this waits for an earlier message, and later messages wait for it. */
   sendReady(): void;
+  /** Same ordering as `sendReady()`. */
   reportFatal(message: string): void;
+  /**
+   * Call it on `pagehide`, never on `beforeunload`: every navigation bridge message fires
+   * `beforeunload` while the page stays open.
+   */
   dispose(): void;
 }
 export function createGameContractV1Client(options?: GameContractV1ClientOptions): GameContractV1Client;

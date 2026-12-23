@@ -13,26 +13,34 @@ function setup(browser = false, extra = {}) {
   const host = new Host();
   const sent = [];
   const timers = new Map();
+  const delays = new Map();
   let nextTimer = 0;
   host.parent = browser ? { postMessage: (envelope, origin) => sent.push({ envelope, origin, message: JSON.parse(envelope.messageJson) }) } : host;
   const client = createGameContractV1Client({
     window: host,
     navigate: uri => sent.push({ uri, message: JSON.parse(new URL(uri).searchParams.get("message")) }),
-    setTimer: callback => { timers.set(++nextTimer, callback); return nextTimer; },
+    setTimer: (callback, milliseconds) => { timers.set(++nextTimer, callback); delays.set(nextTimer, milliseconds); return nextTimer; },
     clearTimer: id => timers.delete(id),
     ...extra
   });
+  const fireTimer = milliseconds => {
+    const id = [...timers.keys()].find(key => delays.get(key) === milliseconds);
+    assert.notEqual(id, undefined, `no pending ${milliseconds} ms timer`);
+    const callback = timers.get(id);
+    timers.delete(id); callback();
+  };
   const receive = message => browser
     ? host.emit("message", { source: host.parent, origin: "https://host.example", data: { type: "partybeam.runtime.contract", messageJson: JSON.stringify(message) } })
     : host.emit("partybeam:contract-message", { detail: message });
   const success = (index, payload = {}) => receive({ type: "contract.response", requestId: sent[index].message.requestId, ok: true, payload });
-  return { client, host, sent, timers, receive, success };
+  return { client, host, sent, timers, fireTimer, receive, success };
 }
 for (const browser of [false, true]) {
   test(`${browser ? "browser" : "native"}: fixture correlation, serialized requests, events and lifecycle`, async () => {
     const h = setup(browser);
     h.client.sendReady();
     assert.deepEqual(h.sent[0].message, { type: "runtime.ready" });
+    if (!browser) h.fireTimer(100);
     const first = h.client.request(fixture.request.method);
     const second = h.client.request("presence.get");
     assert.equal(h.sent.length, 2);
@@ -180,4 +188,84 @@ test("a synchronous host response settles without leaking its timeout", async ()
   assert.deepEqual(await client.request("session.get"), fixture.session);
   assert.equal(timerCount, 0);
   client.dispose();
+});
+const types = h => h.sent.map(({ message }) => message.method ?? message.type);
+test("navigation: a request right after sendReady waits until readiness has settled", async () => {
+  const h = setup();
+  h.client.sendReady();
+  const result = h.client.request("diagnostics.emit", { eventType: "ready" });
+  assert.deepEqual(types(h), ["runtime.ready"]);
+  h.fireTimer(100);
+  assert.deepEqual(types(h), ["runtime.ready", "diagnostics.emit"]);
+  h.success(1); await result;
+  assert.equal(h.timers.size, 0);
+  h.client.dispose();
+});
+test("navigation: consecutive signals keep their order and go ahead of queued requests", async () => {
+  const h = setup();
+  h.client.sendReady();
+  const result = h.client.request("session.get");
+  h.client.reportFatal("failed");
+  assert.deepEqual(types(h), ["runtime.ready"]);
+  h.fireTimer(100);
+  assert.deepEqual(types(h), ["runtime.ready", "runtime.fatal"]);
+  h.fireTimer(100);
+  assert.deepEqual(types(h), ["runtime.ready", "runtime.fatal", "session.get"]);
+  h.success(2); await result; h.client.dispose();
+});
+test("navigation: a signal does not cancel an unanswered request or wait for its timeout", async () => {
+  const h = setup();
+  const first = h.client.request("session.get");
+  const second = h.client.request("presence.get");
+  h.client.sendReady();
+  assert.deepEqual(types(h), ["session.get"]);
+  h.fireTimer(100);
+  assert.deepEqual(types(h), ["session.get", "runtime.ready"]);
+  // The response must not release the bridge while readiness is still settling.
+  h.success(0); await first;
+  assert.deepEqual(types(h), ["session.get", "runtime.ready"]);
+  h.fireTimer(100);
+  assert.deepEqual(types(h), ["session.get", "runtime.ready", "presence.get"]);
+  h.success(2); await second; h.client.dispose();
+});
+test("navigation: signals accepted before dispose are still delivered, requests are not", async () => {
+  const h = setup();
+  h.client.sendReady();
+  const rejection = assert.rejects(h.client.request("session.get"), { code: "contract.clientDisposed" });
+  h.client.reportFatal("failed");
+  h.client.dispose(); await rejection;
+  assert.throws(() => h.client.reportFatal("late"), /disposed/);
+  h.fireTimer(100);
+  h.fireTimer(100);
+  assert.deepEqual(types(h), ["runtime.ready", "runtime.fatal"]);
+  assert.equal(h.timers.size, 0);
+});
+test("navigation: a failed signal throws and does not block later messages", async () => {
+  let fail = true;
+  const seen = [];
+  const h = setup(false, { navigate: uri => { if (fail) throw new Error("navigation failed"); seen.push(uri); } });
+  assert.throws(() => h.client.sendReady(), /navigation failed/);
+  fail = false;
+  h.client.sendReady();
+  h.fireTimer(100);
+  assert.equal(seen.length, 1);
+  h.client.dispose();
+  assert.equal(h.timers.size, 0);
+});
+test("port and iframe bridges send signals and requests without waiting", () => {
+  const posted = [];
+  const port = setup(false, { portBridge: { postMessage: json => posted.push(JSON.parse(json)) } });
+  const iframe = setup(true);
+  for (const { client } of [port, iframe]) {
+    client.sendReady();
+    client.request("session.get").catch(() => {});
+    client.reportFatal("failed");
+  }
+  assert.deepEqual(posted.map(message => message.method ?? message.type), ["runtime.ready", "session.get", "runtime.fatal"]);
+  assert.deepEqual(types(iframe), ["runtime.ready", "session.get", "runtime.fatal"]);
+  for (const { client, timers } of [port, iframe]) {
+    assert.equal(timers.size, 1);
+    client.dispose();
+    assert.equal(timers.size, 0);
+  }
 });
