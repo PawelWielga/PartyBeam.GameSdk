@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.7
 
 - Manifest v1: optional `controllerOrientation` (`any` | `portrait` | `landscape`) on controller components, so a host can lock the phone orientation while a game runs. Semantic validation rejects it on `tv` components (`manifest.controllerOrientation`).
 - Manifest v1: optional-only capability `gamepad` for games that accept physical gamepads, and `GAMEPAD_INPUT_TYPE`, `parseGamepadState()` and `NEUTRAL_GAMEPAD_STATE` for the `partybeam.gamepad.v1` input. The input is the same for a gamepad on the shared-screen host and on a player's phone. Listing `gamepad` as required is rejected (`manifest.gamepadCapabilityRequired`).

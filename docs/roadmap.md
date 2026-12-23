@@ -200,10 +200,20 @@ Device-communication latency is the current product priority. SDK part (PR #27, 
 - [x] Platform host side merged (Platform #387, #388);
 - [x] Reflex / RacingLab / Grimcellar pins bumped to alpha.5;
 - [x] `0.1.0-alpha.6`: `createContinuousInputSender()`, `resolveInputTimestamp()` and a client that runs without `globalThis` (#28, #29);
-- [ ] Reflex / RacingLab / Grimcellar pins bumped to alpha.6;
-- [ ] RacingLab uses `createContinuousInputSender()` instead of its own scheduler;
+- [x] Reflex / RacingLab / Grimcellar pins bumped to alpha.6;
+- [x] RacingLab uses `createContinuousInputSender()` instead of its own scheduler;
 - [ ] Platform pinned artifact updated and conformance tests extended to `controllerInput`;
 - [ ] real-device A→B/C/D comparison recorded (RacingLab telemetry).
+
+## P02 — controller orientation and gamepads (Platform #46)
+
+SDK part in `0.1.0-alpha.7`, additive only:
+
+- [x] optional `controllerOrientation` on controller components (#31);
+- [x] optional-only `gamepad` capability and `partybeam.gamepad.v1` input helpers (#32);
+- [ ] Platform host side merged (Platform #409, #410) and its pinned artifact updated;
+- [ ] GameCatalog pin updated so it accepts both manifest fields;
+- [ ] RacingLab declares both fields (RacingLab #41), published only after the two steps above.
 
 ## G10 — conformance matrix
 
