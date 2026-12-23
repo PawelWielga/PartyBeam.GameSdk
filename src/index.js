@@ -13,6 +13,11 @@ export const CONTRACT_BATCH_MESSAGE_TYPE = "contract.batch";
 const RESOLVED = Promise.resolve();
 /** Upper bound of concurrently outstanding requests on the reliable port bridge. */
 export const MAX_PIPELINED_REQUESTS = 32;
+/**
+ * How long a navigation without a response owns the navigation bridge. A second navigation started
+ * before the host intercepted the first one cancels it, and the host never sees that message.
+ */
+const NAVIGATION_SETTLE_MS = 100;
 export const MAX_REQUEST_BYTES = 16 * 1024;
 export const MAX_RESPONSE_BYTES = 64 * 1024;
 let nextClientNumber = 1;
@@ -99,13 +104,20 @@ export function createGameContractV1Client(options = {}) {
   const maxInFlight = portBridge ? MAX_PIPELINED_REQUESTS : 1;
   const inFlight = new Map();
   const queue = [];
+  // Navigation bridge only: signals (ready/fatal) waiting for an earlier navigation, and the timer
+  // that keeps the bridge reserved. The timer is always armed while a signal waits.
+  const waitingSignals = [];
+  let settleTimer;
   const subscribers = new Map();
   // A host-injected port bridge is a reliable ordered channel created only by hosts that
   // understand fire-and-forget input. Other hosts opt in with a capabilities event.
   let fireAndForgetInput = !!portBridge;
 
-  function sendJson(messageJson) {
+  function assertActive() {
     if (disposed) throw new Error("Game Contract client has been disposed.");
+  }
+
+  function sendJson(messageJson) {
     if (portBridge) {
       portBridge.postMessage(messageJson);
     } else if (useBrowserBridge) {
@@ -115,8 +127,35 @@ export function createGameContractV1Client(options = {}) {
     }
   }
 
+  function reserveNavigation() {
+    settleTimer = setTimer(() => {
+      settleTimer = undefined;
+      if (waitingSignals.length) sendSignalNow(waitingSignals.shift());
+      else dispatchNext();
+    }, NAVIGATION_SETTLE_MS);
+  }
+
+  function sendSignalNow(messageJson) {
+    reserveNavigation();
+    sendJson(messageJson);
+  }
+
+  // Signals have no response. They go ahead of queued requests, but on the navigation bridge
+  // they never start while an earlier navigation may still be pending.
+  function sendSignal(messageJson) {
+    assertActive();
+    if (portBridge || useBrowserBridge) {
+      sendJson(messageJson);
+    } else if (settleTimer === undefined && !inFlight.size) {
+      sendSignalNow(messageJson);
+    } else {
+      waitingSignals.push(messageJson);
+      if (settleTimer === undefined) reserveNavigation();
+    }
+  }
+
   function dispatchNext() {
-    while (!disposed && inFlight.size < maxInFlight && queue.length) {
+    while (!disposed && settleTimer === undefined && inFlight.size < maxInFlight && queue.length) {
       const request = queue.shift();
       inFlight.set(request.id, request);
       request.timer = setTimer(() => {
@@ -260,6 +299,11 @@ export function createGameContractV1Client(options = {}) {
     eventTarget.removeEventListener("message", onBrowserMessage);
     if (portListening) portBridge.removeEventListener?.("message", onPortMessage);
     else if (portBridge && portBridge.onmessage === onPortMessage) portBridge.onmessage = null;
+    // Signals accepted before disposal are still delivered, so reportFatal() then dispose() works.
+    if (settleTimer !== undefined && !waitingSignals.length) {
+      clearTimer(settleTimer);
+      settleTimer = undefined;
+    }
     subscribers.clear();
     for (const request of [...inFlight.values()]) {
       clearTimer(request.timer);
@@ -272,10 +316,10 @@ export function createGameContractV1Client(options = {}) {
   return Object.freeze({
     request, subscribe, dispose, sendInput,
     getInputDelivery: () => (fireAndForgetInput ? "fireAndForget" : "request"),
-    sendReady: () => sendJson(serialize({ type: "runtime.ready" })),
+    sendReady: () => sendSignal(serialize({ type: "runtime.ready" })),
     reportFatal: (message) => {
       assertIdentifier(message, "message", 1024);
-      sendJson(serialize({ type: "runtime.fatal", message }));
+      sendSignal(serialize({ type: "runtime.fatal", message }));
     }
   });
 }

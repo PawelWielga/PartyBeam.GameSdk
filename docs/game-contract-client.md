@@ -14,9 +14,11 @@ const unsubscribe = contract.subscribe("input", input => {
 });
 const session = await contract.request("session.get");
 contract.sendReady();
-// On teardown:
-unsubscribe();
-contract.dispose();
+// On teardown. Not `beforeunload`, see "Navigation bridge" below:
+window.addEventListener("pagehide", () => {
+  unsubscribe();
+  contract.dispose();
+});
 ```
 
 ## Host bridges
@@ -29,7 +31,14 @@ On the navigation and iframe bridges, requests are serialized: only one request 
 
 Payloads must be JSON-compatible objects and are serialized before queueing. The current host limits are 16 KiB UTF-8 for game-to-host messages and 64 KiB for host-to-game messages. Oversized/cyclic outbound payloads fail before dispatch; malformed, oversized, unknown and late inbound responses are ignored. Envelope validation does not validate every event payload or give authority to game-provided data; Platform retains execution/security validation.
 
-`GameContractRequestError` preserves host error code/request ID. SDK failures use `contract.requestTimeout` and `contract.clientDisposed`. Disposal removes both listeners, clears timers and rejects active/queued requests. Unsubscribe and dispose are idempotent. Event callbacks run synchronously; games own errors thrown by their callbacks.
+`GameContractRequestError` preserves host error code/request ID. SDK failures use `contract.requestTimeout` and `contract.clientDisposed`. Disposal removes both listeners, clears request timers and rejects active/queued requests. `sendReady()`/`reportFatal()` calls accepted before disposal are still delivered. Unsubscribe and dispose are idempotent. Event callbacks run synchronously; games own errors thrown by their callbacks.
+
+### Navigation bridge
+
+Hosts without `window.partybeamRuntimeBridge` (for example the Chrome 66 WebView of stock Android 9) receive every top-level game message as a navigation to `partybeam-runtime://`. This has two consequences:
+
+- **A new navigation cancels one the host has not intercepted yet.** The SDK keeps messages apart: `sendReady()` and `reportFatal()` have no response, so the next message waits 100 ms after them. A signal sent while a request is unanswered also waits 100 ms, then goes ahead of queued requests. Games can send a request right after `sendReady()` without their own delay. The port and iframe bridges have no such wait. The protection is per client, so create only one, and do not navigate the page yourself.
+- **Every message fires `beforeunload`, although the page stays open.** Do not dispose the client, stop the game or release resources on `beforeunload`: the first message would shut the game down. Use `pagehide`, which fires only when the page really goes away.
 
 ## Low-latency controller input
 

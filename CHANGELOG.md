@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fix lost `runtime.ready` / `runtime.fatal` on the navigation bridge (hosts without `partybeamRuntimeBridge`, such as stock Android 9 WebViews). A message sent right after `sendReady()` or `reportFatal()` cancelled it; consecutive messages now wait their turn. Port and iframe bridges are unchanged.
+- Signals accepted before `dispose()` are still delivered.
+- Document that games must dispose on `pagehide`, not `beforeunload`: every navigation bridge message fires `beforeunload`.
+- No API or wire change. Games can drop their own delay after `sendReady()`.
+
 ## 0.1.0-alpha.7
 
 - Manifest v1: optional `controllerOrientation` (`any` | `portrait` | `landscape`) on controller components, so a host can lock the phone orientation while a game runs. Semantic validation rejects it on `tv` components (`manifest.controllerOrientation`).
