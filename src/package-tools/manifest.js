@@ -73,6 +73,9 @@ export function validateManifest(manifest) {
   for (const component of manifest.components) {
     need(!ids.has(component.id), "manifest.componentId", `Duplicate component id: ${component.id}`); ids.add(component.id);
     need(component.releaseVersion === manifest.version, "manifest.releaseVersion", "All component versions must exactly equal the package version.");
+    // The TV is always landscape; only phone surfaces may ask the host for an orientation.
+    need(component.controllerOrientation === undefined || component.kind !== "tv",
+      "manifest.controllerOrientation", "controllerOrientation is only allowed on controller components.");
     locales(component.runtimeLocales, `components.${component.id}.runtimeLocales`);
     assertSafeArtifactPath(component.entryPoint);
   }

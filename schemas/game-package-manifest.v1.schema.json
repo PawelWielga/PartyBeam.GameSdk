@@ -176,7 +176,8 @@
         "artifactPath": { "$ref": "#/$defs/safeRelativePath" },
         "entryPoint": { "$ref": "#/$defs/safeRelativePath" },
         "sha256": { "$ref": "#/$defs/sha256" },
-        "runtimeLocales": { "$ref": "#/$defs/locales" }
+        "runtimeLocales": { "$ref": "#/$defs/locales" },
+        "controllerOrientation": { "enum": ["any", "portrait", "landscape"] }
       }
     },
     "catalogArtwork": {

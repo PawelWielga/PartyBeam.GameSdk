@@ -215,3 +215,21 @@ test("producer rejects missing/extra sources and missing entry points", () => {
   const entry = input(); entry.components[entry.manifest.components[0].id] = { "other.html": Buffer.from("x") };
   assert.throws(() => buildPackage(entry), /component.entryPoint/);
 });
+
+test("controllerOrientation is optional, limited to controller components and enumerated", () => {
+  const portrait = input();
+  const controller = portrait.manifest.components.find(c => c.kind !== "tv");
+  controller.controllerOrientation = "portrait";
+  const built = buildPackage(portrait);
+  const checked = checkPackage(built.bytes, { allowUnsigned: true });
+  assert.equal(checked.manifest.components.find(c => c.id === controller.id).controllerOrientation, "portrait");
+  assert.equal(base().components.some(c => "controllerOrientation" in c), false, "omitted stays omitted");
+
+  const onTv = input();
+  onTv.manifest.components.find(c => c.kind === "tv").controllerOrientation = "portrait";
+  assert.throws(() => buildPackage(onTv), error => error.code === "manifest.controllerOrientation");
+
+  const unknown = input();
+  unknown.manifest.components.find(c => c.kind !== "tv").controllerOrientation = "upsideDown";
+  assert.throws(() => buildPackage(unknown), error => error.code === "manifest.schema");
+});
