@@ -20,8 +20,8 @@ Build the game's surfaces first, then provide a producer config:
 The manifest may also be embedded as an object. It declares the full version-1 metadata (including component IDs/kinds/paths/entry points, exact release version and locales); component/artwork `sha256` fields may be omitted because build computes them. Config `components` maps manifest component IDs to already-built directories; `artwork` maps declared artwork IDs to files. Keys must exactly match the manifest. Omit `artwork` when none is declared. Config paths resolve relative to the config file; output and key-file paths resolve relative to the command's working directory. Games own their metadata, staging layout and surface build, while SDK owns archive/hash/verification algorithms.
 
 ```text
-partybeam package build --config producer.json --output artifacts/game.partybeam
-partybeam package check --package artifacts/game.partybeam --allow-unsigned
+partybeam package build --config producer.json --output artifacts/game.pbg
+partybeam package check --package artifacts/game.pbg --allow-unsigned
 ```
 
 Build returns machine-readable JSON on stdout and refuses to overwrite an existing artifact. Both commands return nonzero on failure with JSON diagnostics on stderr. Workflows should write to a fresh staging location and preserve immutable released artifacts. Source symlinks/junctions, special files and excessive directory depth/count are rejected. Package check reads bytes in memory and never extracts files to disk or executes game content.
@@ -29,8 +29,8 @@ Build returns machine-readable JSON on stdout and refuses to overwrite an existi
 ## Signing
 
 ```text
-partybeam package build --config producer.json --output artifacts/signed.partybeam --private-key private.pem --key-id producer-key
-partybeam package check --package artifacts/signed.partybeam --public-key producer-key=public.pem
+partybeam package build --config producer.json --output artifacts/signed.pbg --private-key private.pem --key-id producer-key
+partybeam package check --package artifacts/signed.pbg --public-key producer-key=public.pem
 ```
 
 Keys must be PEM-encoded P-256 keys. The signature is ECDSA SHA-256 over the exact logical descriptor, encoded as canonical 64-byte IEEE P1363 Base64. `--public-key` may be repeated for distinct IDs. A present signature always requires a matching supplied key and successful verification, even with `--allow-unsigned`. Unsigned check requires explicit opt-in. The result distinguishes `profile: signed/unsigned` and `signatureVerified`.

@@ -53,7 +53,7 @@ Target developer path should be approximately:
 build game surfaces
 -> partybeam package build
 -> partybeam package check
--> output .partybeam
+-> output .pbg
 ```
 
 Game repositories still own their game-specific metadata/assets.

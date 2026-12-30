@@ -1,5 +1,7 @@
 # PartyBeam.GameSdk
 
+New game packages use `.pbg` (PartyBeam Game). Legacy `.partybeam` packages use the same v1 container and remain supported. Keep published filenames, URLs and hashes unchanged.
+
 `PartyBeam.GameSdk` is the canonical, versioned development contract for games that run inside PartyBeam.
 
 It is intentionally **PartyBeam-specific**. General communication, transport and timing remain in [Dihor.GameKit.Networking](https://github.com/PawelWielga/Dihor.GameKit.Networking), while reusable game mechanics may live in independent Dihor GameKit packages such as Board or Dice.
@@ -10,7 +12,7 @@ Before GameSdk, individual games and PartyBeam.GameCatalog accumulated local cop
 
 - Game Contract browser bridge/client code;
 - PartyBeam runtime request/event models;
-- `.partybeam` manifest assumptions;
+- `.pbg` manifest assumptions;
 - deterministic package descriptor logic;
 - integrity/signature helpers;
 - package validation scripts.
@@ -26,7 +28,7 @@ GameSdk owns the **game-facing contract and developer tooling**:
 - request/event envelope types;
 - game-facing roster, presence, input, projection, timing and lifecycle models;
 - capability identifiers/models exposed to games;
-- `.partybeam` manifest and integrity/signature schemas;
+- `.pbg` manifest and integrity/signature schemas;
 - deterministic package builder primitives;
 - producer-side package validation and verification helpers;
 - conformance fixtures/vectors;

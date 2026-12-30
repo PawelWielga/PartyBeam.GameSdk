@@ -26,7 +26,7 @@ for (const file of packages) {
   for (const component of manifest.components) {
     assert.deepEqual(readZip(generated.get(component.artifactPath)), readZip(entries.get(component.artifactPath)));
   }
-  const packagePath = join(output, `${manifest.gameId}-${manifest.version}.partybeam`);
+  const packagePath = join(output, `${manifest.gameId}-${manifest.version}.pbg`);
   writeFileSync(packagePath, rebuilt.bytes, { flag: "wx" });
   report.push({ gameId: manifest.gameId, version: manifest.version, sourceOuterSha256: original.outerSha256,
     rebuiltOuterSha256: rebuilt.outerSha256, rebuiltManifestSha256: rebuilt.envelope.manifestSha256,

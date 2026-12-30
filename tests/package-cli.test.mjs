@@ -43,14 +43,14 @@ test("packed CLI builds/checks offline, preserves outputs, verifies signing and 
   }
   writeFileSync(join(cwd, "producer.json"), JSON.stringify({ manifest, components }));
   const build = file => cli("build", "--config", "producer.json", "--output", file);
-  const first = build("first.partybeam"); assert.equal(first.status, 0, first.stderr);
+  const first = build("first.pbg"); assert.equal(first.status, 0, first.stderr);
   assert.equal(build("second.partybeam").status, 0);
-  const bytes = readFileSync(join(cwd, "first.partybeam"));
+  const bytes = readFileSync(join(cwd, "first.pbg"));
   assert.deepEqual(bytes, readFileSync(join(cwd, "second.partybeam")));
-  assert.equal(build("first.partybeam").status, 1);
-  assert.deepEqual(bytes, readFileSync(join(cwd, "first.partybeam")));
-  assert.equal(cli("check", "--package", "first.partybeam").status, 1);
-  const checked = cli("check", "--package", "first.partybeam", "--allow-unsigned");
+  assert.equal(build("first.pbg").status, 1);
+  assert.deepEqual(bytes, readFileSync(join(cwd, "first.pbg")));
+  assert.equal(cli("check", "--package", "first.pbg").status, 1);
+  const checked = cli("check", "--package", "first.pbg", "--allow-unsigned");
   assert.equal(checked.status, 0, checked.stderr); assert.equal(JSON.parse(checked.stdout).profile, "unsigned");
   const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1", privateKeyEncoding: { type: "pkcs8", format: "pem" },
     publicKeyEncoding: { type: "spki", format: "pem" } });
@@ -61,8 +61,8 @@ test("packed CLI builds/checks offline, preserves outputs, verifies signing and 
   assert.equal(signatureCheck.status, 0, signatureCheck.stderr);
   assert.equal(JSON.parse(signatureCheck.stdout).signatureVerified, true);
   for (const args of [["check"], ["build", "--unknown", "x"], ["build", "--config"],
-    ["check", "--package", "first.partybeam", "--package", "second.partybeam"],
-    ["check", "--package", "first.partybeam", "--public-key", "bad"]]) {
+    ["check", "--package", "first.pbg", "--package", "second.partybeam"],
+    ["check", "--package", "first.pbg", "--public-key", "bad"]]) {
     const failure = cli(...args); assert.equal(failure.status, 1); assert.equal(JSON.parse(failure.stderr).ok, false);
   }
   writeFileSync(join(cwd, "duplicate.json"), '{"manifest":{},"manifest":{}}');

@@ -5,7 +5,7 @@ import { buildPackage, checkPackage, PackageError } from "../src/package-tools.j
 import { parseMetadata } from "../src/package-tools/manifest.js";
 import { zipLimits } from "../src/package-tools/zip.js";
 
-const usage = "partybeam package build --config <json> --output <file.partybeam> [--private-key <pem> --key-id <id>] | partybeam package check --package <file.partybeam> [--allow-unsigned] [--public-key <id=pem-file> ...]";
+const usage = "partybeam package build --config <json> --output <file.pbg> [--private-key <pem> --key-id <id>] | partybeam package check --package <file.pbg|file.partybeam> [--allow-unsigned] [--public-key <id=pem-file> ...]";
 const fail = (condition, message) => { if (!condition) throw new PackageError("cli.arguments", message); };
 function readBounded(path, maxBytes) {
   const stat = lstatSync(path);
